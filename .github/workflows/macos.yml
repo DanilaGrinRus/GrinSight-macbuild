@@ -1,0 +1,26 @@
+# Builds GrinSight for macOS (Apple silicon and Intel in one image) on GitHub's
+# Mac and runs the window scenario against the built programs. The image, its
+# checksum and the scenario log are kept as the run's artifact "GrinSight-macos".
+name: macos
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, pack and run the scenario
+        run: bash build-macos.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GrinSight-macos
+          path: |
+            dist-macos/*.dmg
+            dist-macos/SHA256SUMS.txt
+            dist-macos/scenario.log
+          if-no-files-found: warn
