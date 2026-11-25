@@ -249,9 +249,16 @@ fn confirmations(kernel: Option<u64>, tip: Option<u64>) -> Option<u64> {
 
 /// The line under an incoming payment (K190): the word the wallet gives
 /// it, and how many confirmations it has of how many it needs.
-fn incoming_words(row: &IncomingRow, tip: Option<u64>, k_conf: u64) -> (String, i32) {
+///
+/// While the wallet is catching up with the tip it vouches for no status,
+/// and a payment that is in a block is not said to be unconfirmed (O44):
+/// the line says where it is and that the wallet is catching up.
+fn incoming_words(row: &IncomingRow, tip: Option<u64>, k_conf: u64, catching_up: bool) -> (String, i32) {
     if row.abandoned {
         return (tr("abandoned", "брошен").into(), 0);
+    }
+    if catching_up && row.status != "confirmed" && row.kernel_height.is_some() {
+        return (tr("in a block · the wallet is catching up with the tip", "в блоке · кошелёк догоняет вершину").into(), 0);
     }
     let have = confirmations(row.kernel_height, tip);
     match (row.status.as_str(), have) {
@@ -1042,7 +1049,7 @@ fn apply(app: &App, view: View) {
         for row in &view.incoming {
             // the reply made to it is kept by the wallet and can be shown again
             refs.push(if !row.abandoned && row.reply_kept { OpRef::Reply(row.slate_id.clone()) } else { OpRef::None });
-            let (label, tone) = incoming_words(row, view.history_tip, view.k_conf);
+            let (label, tone) = incoming_words(row, view.history_tip, view.k_conf, view.sync.state.as_deref() != Some("at_tip"));
             ops.push(Op {
                 who: tr("Incoming", "Входящий").into(),
                 sub: label.into(),
@@ -3769,12 +3776,16 @@ mod payment_line_tests {
         assert_eq!(confirmations(None, Some(100)), None);
         assert_eq!(confirmations(Some(100), None), None);
         let row = |status: &str, kernel: Option<u64>| IncomingRow { value: 5, status: status.into(), slate_id: "a".into(), kernel_height: kernel, ..IncomingRow::default() };
-        assert_eq!(incoming_words(&row("preliminary", Some(100)), Some(102), 10), ("in a block · confirmations: 3 of 10".into(), 2));
-        assert_eq!(incoming_words(&row("confirmed", Some(100)), Some(111), 10), ("received · confirmations: 12".into(), 1));
-        assert_eq!(incoming_words(&row("confirmed", None), Some(111), 10), ("received".into(), 1));
-        assert_eq!(incoming_words(&row("preliminary", None), Some(111), 10), ("preliminary".into(), 2));
-        assert_eq!(incoming_words(&row("not_confirmed", Some(100)), Some(111), 10), ("not in a block yet".into(), 2));
+        assert_eq!(incoming_words(&row("preliminary", Some(100)), Some(102), 10, false), ("in a block · confirmations: 3 of 10".into(), 2));
+        assert_eq!(incoming_words(&row("confirmed", Some(100)), Some(111), 10, false), ("received · confirmations: 12".into(), 1));
+        assert_eq!(incoming_words(&row("confirmed", None), Some(111), 10, false), ("received".into(), 1));
+        assert_eq!(incoming_words(&row("preliminary", None), Some(111), 10, false), ("preliminary".into(), 2));
+        assert_eq!(incoming_words(&row("not_confirmed", Some(100)), Some(111), 10, false), ("not in a block yet".into(), 2));
+        // O44: catching up is not "unconfirmed" for a payment that is in a block
+        assert_eq!(incoming_words(&row("preliminary", Some(100)), Some(102), 10, true), ("in a block · the wallet is catching up with the tip".into(), 0));
+        assert_eq!(incoming_words(&row("not_confirmed", None), Some(102), 10, true), ("not in a block yet".into(), 2));
+        assert_eq!(incoming_words(&row("confirmed", Some(100)), Some(111), 10, true).1, 1);
         let gone = IncomingRow { abandoned: true, ..row("confirmed", Some(100)) };
-        assert_eq!(incoming_words(&gone, Some(111), 10), ("abandoned".into(), 0));
+        assert_eq!(incoming_words(&gone, Some(111), 10, false), ("abandoned".into(), 0));
     }
 }

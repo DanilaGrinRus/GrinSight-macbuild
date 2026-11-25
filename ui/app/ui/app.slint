@@ -56,6 +56,7 @@ component SyncCard inherits Card {
     // what the chain process says about itself, a statement to a line
     in property <[string]> words;
     VerticalLayout {
+        alignment: start;
         padding: 18px;
         spacing: 7px;
         Heading { text: @tr("Details"); }
@@ -84,6 +85,7 @@ component ProblemsCard inherits Card {
     in property <[Problem]> problems;
     in property <string> more;
     VerticalLayout {
+        alignment: start;
         padding: 18px;
         spacing: 8px;
         Heading { text: @tr("Problems"); }
@@ -538,17 +540,17 @@ component LinkCard inherits Card {
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tor-tone == 2 ? Theme.warn : root.tor-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.tor-tone == 1 ? Theme.accent : root.tor-tone == 2 ? Theme.warn : transparent; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tor-tone == 2 ? Theme.state-alert : root.tor-tone == 0 ? Theme.state-off.with-alpha(0.7) : root.tor-tone == 3 ? Theme.state-busy : Theme.state-ok; background: root.tor-tone == 1 ? Theme.state-ok : root.tor-tone == 2 ? Theme.state-alert : transparent; } }
             Text { text: root.tor-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tx-tone == 2 ? Theme.warn : root.tx-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.tx-tone == 1 ? Theme.accent : root.tx-tone == 2 ? Theme.warn : transparent; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tx-tone == 2 ? Theme.state-alert : root.tx-tone == 0 ? Theme.state-off.with-alpha(0.7) : root.tx-tone == 3 ? Theme.state-busy : Theme.state-ok; background: root.tx-tone == 1 ? Theme.state-ok : root.tx-tone == 2 ? Theme.state-alert : transparent; } }
             Text { text: root.tx-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.addr-tone == 2 ? Theme.warn : root.addr-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.addr-tone == 1 ? Theme.accent : root.addr-tone == 2 ? Theme.warn : transparent; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.addr-tone == 2 ? Theme.state-alert : root.addr-tone == 0 ? Theme.state-off.with-alpha(0.7) : root.addr-tone == 3 ? Theme.state-busy : Theme.state-ok; background: root.addr-tone == 1 ? Theme.state-ok : root.addr-tone == 2 ? Theme.state-alert : transparent; } }
             Text { text: root.addr-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
         HorizontalLayout {
@@ -612,8 +614,8 @@ component LinkCard inherits Card {
                     height: 9px;
                     border-radius: 4.5px;
                     border-width: 1.5px;
-                    border-color: r.tone == 2 ? Theme.warn : r.tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent;
-                    background: r.tone == 1 ? Theme.accent : r.tone == 2 ? Theme.warn : transparent;
+                    border-color: r.tone == 2 ? Theme.state-alert : r.tone == 0 ? Theme.state-off.with-alpha(0.7) : r.tone == 3 ? Theme.state-busy : Theme.state-ok;
+                    background: r.tone == 1 ? Theme.state-ok : r.tone == 2 ? Theme.state-alert : transparent;
                 }
             }
             Muted { text: r.label; font-size: 12px; width: 112px; vertical-alignment: top; }
@@ -679,6 +681,7 @@ component OpsCard inherits Card {
     callback all();
     callback show(int);
     VerticalLayout {
+        alignment: start;
         padding: 18px;
         spacing: 0px;
         Heading { text: @tr("Recent payments"); height: 28px; }
@@ -805,25 +808,25 @@ component Dashboard inherits Rectangle {
                 // the width is shared two to one, whatever the texts would like
                 preferred-width: 200px;
                 spacing: 14px;
-                alignment: start;
-                BalanceCard { balance: root.balance; balance-note: root.balance-note; incoming: root.incoming; verified: root.verified; verified-chip: root.verified-chip; verified-good: root.verified-good; narrow: false; open(n) => { root.open(n); } }
-                if root.waiting.length > 0: WaitCard { waiting: root.waiting; note: root.wait-note; narrow: false; act(i, yes) => { root.act(i, yes); } }
+                BalanceCard { vertical-stretch: 0; balance: root.balance; balance-note: root.balance-note; incoming: root.incoming; verified: root.verified; verified-chip: root.verified-chip; verified-good: root.verified-good; narrow: false; open(n) => { root.open(n); } }
+                if root.waiting.length > 0: WaitCard { vertical-stretch: 0; waiting: root.waiting; note: root.wait-note; narrow: false; act(i, yes) => { root.act(i, yes); } }
                 HorizontalLayout {
+                    vertical-stretch: 0;
                     spacing: 14px;
                     RequisitesCard { horizontal-stretch: 1; address-groups: root.address-groups; address-full: root.address-full; phrase: root.phrase; phrase-label: root.phrase-label; identity-made: root.identity-made; open(n) => { root.open(n); } make-identity => { root.make-identity(); } }
                     ContactsCard { horizontal-stretch: 1; contacts: root.contacts; open(n) => { root.open(n); } chat(i) => { root.chat(i); } }
                 }
-                ProblemsCard { problems: root.problems; more: root.problems-more; }
+                // the last card of each column takes what is left, so that both columns end at one line (O44)
+                ProblemsCard { vertical-stretch: 1; problems: root.problems; more: root.problems-more; }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
                 preferred-width: 100px;
                 min-width: 340px;
                 spacing: 14px;
-                alignment: start;
-                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; tor-on: root.tor-on; nostr-on: root.nostr-on; switch-tor(v) => { root.switch-tor(v); } switch-nostr(v) => { root.switch-nostr(v); } point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
-                OpsCard { ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
-                if root.sync-details: SyncCard { rows: root.sync-rows; words: root.sync-words; }
+                LinkCard { vertical-stretch: 0; tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; tor-on: root.tor-on; nostr-on: root.nostr-on; switch-tor(v) => { root.switch-tor(v); } switch-nostr(v) => { root.switch-nostr(v); } point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
+                OpsCard { vertical-stretch: root.sync-details ? 0 : 1; ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
+                if root.sync-details: SyncCard { vertical-stretch: 1; rows: root.sync-rows; words: root.sync-words; }
             }
           }
         }
