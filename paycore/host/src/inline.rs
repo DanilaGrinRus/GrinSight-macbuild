@@ -103,6 +103,9 @@ impl Inline {
             "profile": state,
             "network": network,
             "guard_binding": session::guard_binding(&self.places),
+            // where the rollback guards are kept, for the window to show: a
+            // place on this computer, not a secret
+            "guard_dir": self.places.guard_root.to_string_lossy(),
             "transport": idle(false),
             "onion": {"configured": false},
             "tor_bridges": {"lines": 0, "usable": true},

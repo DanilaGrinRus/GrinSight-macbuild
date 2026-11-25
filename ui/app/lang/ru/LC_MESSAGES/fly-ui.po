@@ -692,3 +692,18 @@ msgstr "Сделать свою стартовую точку"
 
 msgid "Making the point…"
 msgstr "Делаю точку…"
+
+msgid "Where the wallet's files are"
+msgstr "Где лежат файлы кошелька"
+
+msgid "Everything this wallet keeps on this computer is in the first folder. The 24 words are not there as text: without the password the files are of no use. The second folder holds a small file that guards against a wallet rolled back to an old copy."
+msgstr "Всё, что этот кошелёк хранит на этом компьютере, лежит в первой папке. 24 слов текстом там нет: без пароля файлы бесполезны. Во второй папке — маленький файл защиты от отката кошелька к старой копии."
+
+msgid "What is this?"
+msgstr "Что это?"
+
+msgid "A faint ring: not begun. A ring: under way. A filled mark: done. The warning colour: needs your attention."
+msgstr "Бледное кольцо — не начато. Кольцо — идёт. Закрашенный круг — готово. Цвет предупреждения — нужно ваше внимание."
+
+msgid "Which characters a password may have"
+msgstr "Какие символы подходят для пароля"

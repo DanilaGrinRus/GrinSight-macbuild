@@ -584,6 +584,8 @@ type Said = (bool, u64, String, String);
 /// What the screens show, gathered off the window's thread.
 #[derive(Default)]
 struct View {
+    /// Where the wallet process keeps the rollback guards, as it says.
+    guard_dir: String,
     testnet: Option<bool>,
     balance: Option<(u64, u64, u64, bool)>,
     address: Option<String>,
@@ -685,6 +687,7 @@ fn gather_from(
             }
         };
         view.sync.answered = true;
+        view.guard_dir = status.get("guard_dir").and_then(Value::as_str).map(str::to_string).unwrap_or_default();
         view.sync.chain = part("chain");
         // the chain process describes its whole state: room for all of it
         view.sync.chain.problem = status.get("chain").and_then(|c| c.get("problem")).and_then(Value::as_str).map(|s| foreign_line(s, 700).text).unwrap_or_default();
@@ -909,6 +912,10 @@ fn apply(app: &App, view: View) {
         f.journal.clone()
     });
     crate::show_sync(app, &view.sync, &journal);
+    // where the files are (O40): the folder of the profile, and the guards;
+    // both are this program's own words and are shown whole, to be copied
+    app.set_files_path(own_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default().into());
+    app.set_guard_path(view.guard_dir.clone().into());
     // a change that is on its way is not painted over by an older answer
     if !with(|f| f.auto_pending) {
         show_auto(app, view.auto_on);

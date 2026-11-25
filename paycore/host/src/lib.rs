@@ -653,6 +653,9 @@ impl Host {
             // what a copy of the profile and its guard would have to come
             // with to pass for the original
             "guard_binding": session::guard_binding(&self.places),
+            // where the rollback guards are kept, for the window to show: a
+            // place on this computer, not a secret
+            "guard_dir": self.places.guard_root.to_string_lossy(),
             "transport": {
                 "configured": self.places.launcher.is_some(),
                 "phase": phase(report.phase),

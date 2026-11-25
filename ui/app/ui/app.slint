@@ -1,5 +1,5 @@
 import { Theme, ThemeName, Device, Settings, Files, Qr } from "theme.slint";
-import { Card, Btn, Chip, Heading, Muted, Logo, Ground } from "parts.slint";
+import { Card, Btn, Chip, Heading, Muted, Logo, Ground, Ask, Explained } from "parts.slint";
 import { ChatPage, OpsPage, SecuritySheet, WordsSheet, OwnSheet, TorSheet, ChatLine, OpLine } from "pages.slint";
 import { AddressLine, CreatePage, RestorePage, SendSheet, SlateSheet, SignSheet, ReceiveSheet, IncomingSheet, InvoiceSheet, ReleaseSheet, ContactSheet } from "flows.slint";
 
@@ -129,16 +129,25 @@ component OptionRow inherits Rectangle {
     in property <string> note;
     // what the choice is for, in plain words (О36)
     in property <string> why;
+    // the words of `why` are shown to whoever pressed the "?" (O41)
+    in-out property <bool> asked: false;
     in property <bool> last: false;
     HorizontalLayout {
-        padding: 14px;
-        spacing: 12px;
+        padding: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
         VerticalLayout {
             alignment: center;
             spacing: 2px;
-            Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 600; wrap: word-wrap; }
-            Muted { text: root.note; font-size: 12px; }
-            if root.why != "": Text { text: root.why; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 600; wrap: word-wrap; vertical-alignment: center; }
+                if root.why != "": Ask { open <=> root.asked; }
+            }
+            if root.note != "": Muted { text: root.note; font-size: 12px; }
+            if root.why != "" && root.asked: Text { text: root.why; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
         }
         @children
     }
@@ -493,11 +502,15 @@ component LinkCard inherits Card {
     in property <bool> point-good;
     in property <bool> point-busy;
     callback make-point();
+    property <bool> asked: false;
+    property <bool> point-asked: false;
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
         HorizontalLayout {
-            Heading { text: @tr("Connection and synchronisation"); horizontal-stretch: 1; vertical-alignment: center; }
+            Heading { text: @tr("Connection and synchronisation"); vertical-alignment: center; }
+            VerticalLayout { alignment: center; padding-left: 8px; Ask { open <=> root.asked; } }
+            Rectangle { horizontal-stretch: 1; }
             Btn { text: @tr("Tor bridges"); font-size: 12px; min-height: 30px; clicked => { root.bridges(); } }
         }
         HorizontalLayout {
@@ -515,7 +528,8 @@ component LinkCard inherits Card {
             VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.addr-tone == 2 ? Theme.warn : root.addr-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.addr-tone == 1 ? Theme.accent : root.addr-tone == 2 ? Theme.warn : transparent; } }
             Text { text: root.addr-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
-        Muted { text: @tr("Through Tor everything goes slower. That is the price of privacy, not a fault."); font-size: 12px; wrap: word-wrap; }
+        if root.asked: Muted { text: @tr("Through Tor everything goes slower. That is the price of privacy, not a fault."); font-size: 12px; wrap: word-wrap; }
+        if root.asked: Muted { text: @tr("A faint ring: not begun. A ring: under way. A filled mark: done. The warning colour: needs your attention."); font-size: 12px; wrap: word-wrap; }
         if root.stages.length > 0: Rectangle { height: 1px; background: Theme.line; }
         // a filled mark: done (or, in the warning colour, needs attention);
         // a ring: under way; a faint ring: not begun. Shape as well as colour.
@@ -541,11 +555,13 @@ component LinkCard inherits Card {
             alignment: start;
             Btn { text: root.details ? @tr("Hide details") : @tr("Details"); font-size: 12px; min-height: 28px; clicked => { root.details = !root.details; } }
         }
-        if root.details: Muted { text: @tr("The wallet starts checking the network from a starting point built into the program. It can make one of its own from the chain it has checked itself; from the next unlock it then starts from that one."); font-size: 12px; wrap: word-wrap; }
         if root.details: HorizontalLayout {
             alignment: start;
+            spacing: 8px;
             Btn { text: root.point-busy ? @tr("Making the point…") : @tr("Make my own starting point"); font-size: 12px; min-height: 28px; clicked => { if (!root.point-busy) { root.make-point(); } } }
+            VerticalLayout { alignment: center; Ask { open <=> root.point-asked; } }
         }
+        if root.details && root.point-asked: Muted { text: @tr("The wallet starts checking the network from a starting point built into the program. It can make one of its own from the chain it has checked itself; from the next unlock it then starts from that one."); font-size: 12px; wrap: word-wrap; }
         if root.details && root.point-note != "": Text { text: root.point-note; color: root.point-good ? Theme.accent : Theme.warn; font-size: 12px; wrap: word-wrap; }
         Muted { text: @tr("Payment delivery"); font-size: 12px; }
         HorizontalLayout {
@@ -863,6 +879,8 @@ export component App inherits Window {
     callback change-password(string, string, string);
     callback show-words(string);
     callback delete-wallet(string, string, string);
+    in property <string> files-path;
+    in property <string> guard-path;
     in property <int> delete-place-a: 1;
     in property <int> delete-place-b: 2;
     callback words-closed();
@@ -1121,6 +1139,8 @@ export component App inherits Window {
             place-a: root.delete-place-a;
             place-b: root.delete-place-b;
             delete(p, a, b) => { root.delete-wallet(p, a, b); }
+            files-path: root.files-path;
+            guard-path: root.guard-path;
         }
         if root.page == 1 && root.sheet == 8: WordsSheet {
             words: root.words;

@@ -1,7 +1,7 @@
 // The conversation with a contact, the list of all payments, and the
 // windows for the password and the words.
 import { Theme, Device } from "theme.slint";
-import { Card, Btn, Choice, Chip, Heading, Muted, Logo, Ground } from "parts.slint";
+import { Card, Btn, Choice, Chip, Heading, Muted, Logo, Ground, Ask, Explained } from "parts.slint";
 import { Field, Sheet, TextBox, PasswordAdvice } from "flows.slint";
 
 // One line of a conversation. `mine` decides the side and the look; the
@@ -184,6 +184,24 @@ export component OpsPage inherits Rectangle {
 }
 
 // The password and the words.
+// A path on this computer, whole, with a button that copies it.
+component PathLine inherits Rectangle {
+    in property <string> path;
+    property <bool> copied: false;
+    background: Theme.bg;
+    border-radius: 10px;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Text { text: root.path; color: Theme.text; font-family: "DejaVu Sans Mono"; font-size: 12px; wrap: char-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Btn { text: root.copied ? @tr("Copied") : @tr("Copy"); font-size: 12px; min-height: 28px; clicked => { hidden.select-all(); hidden.copy(); hidden.clear-selection(); root.copied = true; } }
+        }
+    }
+    hidden := TextInput { text: root.path; visible: false; width: 0px; height: 0px; }
+}
+
 export component SecuritySheet inherits Sheet {
     in property <bool> busy;
     in property <string> error;
@@ -194,6 +212,9 @@ export component SecuritySheet inherits Sheet {
     in property <int> place-a;
     in property <int> place-b;
     callback delete(string, string, string);
+    // where the wallet keeps its files on this computer (O40)
+    in property <string> files-path;
+    in property <string> guard-path;
     property <string> del-pw;
     property <string> word-a;
     property <string> word-b;
@@ -202,11 +223,10 @@ export component SecuritySheet inherits Sheet {
     property <string> new2;
     property <string> pw;
     title: @tr("Password and words");
-    Heading { text: @tr("Change the password"); }
+    Explained { title: @tr("Change the password"); words: @tr("Any characters will do: letters of any language, digits, signs and spaces. Capital and small letters differ."); }
     Field { label: @tr("Current password"); secret: true; text <=> root.old; }
     Field { label: @tr("New password"); secret: true; text <=> root.new1; }
     Field { label: @tr("Once more"); secret: true; text <=> root.new2; }
-    Muted { text: @tr("Any characters will do: letters of any language, digits, signs and spaces. Capital and small letters differ."); font-size: 12px; wrap: word-wrap; }
     PasswordAdvice { password: root.new1; }
     Btn {
         text: root.busy ? "…" : @tr("Change the password");
@@ -234,6 +254,10 @@ export component SecuritySheet inherits Sheet {
             }
         }
     }
+    Rectangle { height: 1px; background: Theme.line; }
+    Explained { title: @tr("Where the wallet's files are"); words: @tr("Everything this wallet keeps on this computer is in the first folder. The 24 words are not there as text: without the password the files are of no use. The second folder holds a small file that guards against a wallet rolled back to an old copy."); }
+    PathLine { path: root.files-path; }
+    if root.guard-path != "": PathLine { path: root.guard-path; }
     Rectangle { height: 1px; background: Theme.line; }
     Heading { text: @tr("Delete the wallet"); }
     Text { text: @tr("The wallet and everything it keeps are removed from this computer. After that only your 24 words bring the money back. To show that you have them, type the two words with these numbers."); color: Theme.warn; font-size: 13px; wrap: word-wrap; }

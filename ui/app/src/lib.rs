@@ -353,6 +353,8 @@ fn fill_sample(app: &App) {
         Op { who: name(tr("Paul", "Павел")), sub: tr("in block 4 118 590 · proof", "в блоке 4 118 590 · доказательство").into(), amount: format!("+{}", amount(2_000_000_000)).into(), tone: 1, show: false },
         Op { who: name(tr("“Coffee shop”", "«Кофейня»")), sub: tr("invoice paid · in block 4 118 402", "счёт оплачен · в блоке 4 118 402").into(), amount: format!("−{}", amount(120_000_000)).into(), tone: 0, show: false },
     ]));
+    app.set_files_path(tr("C:\\Users\\you\\AppData\\Local\\GrinSightLight\\data", "C:\\Users\\вы\\AppData\\Local\\GrinSightLight\\data").into());
+    app.set_guard_path(tr("C:\\Users\\you\\AppData\\Local\\GrinSightLight\\guard", "C:\\Users\\вы\\AppData\\Local\\GrinSightLight\\guard").into());
     app.set_tor_line(tr("Tor is connected · messages and transactions go through it", "Tor подключён · сообщения и транзакции идут через него").into());
     show_sync(app, &sample_facts(), &sample_journal());
     app.set_auto_known(true);
