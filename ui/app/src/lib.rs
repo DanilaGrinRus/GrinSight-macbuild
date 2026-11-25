@@ -156,6 +156,18 @@ pub(crate) fn set_direct(on: bool) {
 static TOR_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static NOSTR_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Confirmations after which an incoming payment is called received, as
+/// the owner chose (K190); 0: not chosen, the wallet's own number stands.
+static CONFIRMATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn set_confirmations(count: u64) {
+    CONFIRMATIONS.store(count.min(1000), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn confirmations() -> u64 {
+    CONFIRMATIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn set_tor_off(off: bool) {
     TOR_OFF.store(off, std::sync::atomic::Ordering::Relaxed);
 }
@@ -251,6 +263,11 @@ fn wire_settings(app: &App, path: Option<PathBuf>) {
                 "direct=on" => set_direct(true),
                 "tor=off" => set_tor_off(true),
                 "nostr=off" => set_nostr_off(true),
+                word if word.starts_with("received=") => {
+                    if let Some(count) = word.strip_prefix("received=").and_then(|n| n.parse::<u64>().ok()).filter(|n| (1..=1000).contains(n)) {
+                        set_confirmations(count);
+                    }
+                }
                 "delivery=hand" => app.global::<Settings>().set_by_hand(true),
                 "theme=emerald" => app.global::<Theme>().set_name(ThemeName::Emerald),
                 "theme=ice" => app.global::<Theme>().set_name(ThemeName::Ice),
@@ -275,13 +292,15 @@ fn wire_settings(app: &App, path: Option<PathBuf>) {
         }
         if let Some(path) = &path {
             let text = format!(
-                "lang={}\ntheme={}\ndirect={}\ndelivery={}\ntor={}\nnostr={}\n",
+                "lang={}\ntheme={}\ndirect={}\ndelivery={}\ntor={}\nnostr={}\n{}",
                 if russian { "ru" } else { "en" },
                 theme_word(app.global::<Theme>().get_name()),
                 if direct() { "on" } else { "off" },
                 if app.global::<Settings>().get_by_hand() { "hand" } else { "tor" },
                 if tor_off() { "off" } else { "on" },
-                if nostr_off() { "off" } else { "on" }
+                if nostr_off() { "off" } else { "on" },
+                // only once chosen: until then the wallet's own number stands
+                if confirmations() == 0 { String::new() } else { format!("received={}\n", confirmations()) }
             );
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);

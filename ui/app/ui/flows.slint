@@ -570,6 +570,10 @@ export component SlateSheet inherits Sheet {
     in property <string> error;
     callback reply(string);
     callback tor();
+    // a signed payment that waits for a block can be sent to the network again (O43)
+    in property <bool> can-resend;
+    in property <string> resend-note;
+    callback resend();
     property <string> back-text;
     if root.waiting: Rectangle {
         border-radius: 10px;
@@ -585,6 +589,8 @@ export component SlateSheet inherits Sheet {
     Muted { text: root.note; font-size: 14px; }
     TextBox { label: @tr("Pass on this text"); read-only: true; with-files: true; with-qr: true; text: root.out; }
     if root.can-tor: Btn { text: root.busy ? @tr("Sending…") : @tr("Send over Tor to the address"); height: 44px; clicked => { if (!root.busy) { root.tor(); } } }
+    if root.can-resend: Btn { text: @tr("Send to the network again"); height: 44px; clicked => { root.resend(); } }
+    if root.can-resend && root.resend-note != "": Muted { text: root.resend-note; font-size: 12px; wrap: word-wrap; }
     if root.wants-reply: TextBox { with-files: true; label: @tr("The recipient's reply"); hint: @tr("paste the BEGINSLATEPACK… ENDSLATEPACK. text here"); text <=> root.back-text; box-height: 110px; }
     if root.error != "": Text { text: root.error; color: Theme.warn; font-size: 14px; wrap: word-wrap; }
     if root.wants-reply: Btn { text: root.busy ? @tr("Checking…") : @tr("Next"); primary: true; height: 50px; clicked => { if (!root.busy) { root.reply(root.back-text); } } }

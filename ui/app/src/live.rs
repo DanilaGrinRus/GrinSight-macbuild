@@ -60,8 +60,11 @@ impl Drop for Live {
 enum OpRef {
     /// A payment prepared by hand that waits for the recipient's reply.
     Send(String),
-    /// An incoming payment answered in this run of the window.
+    /// An incoming payment this wallet answered: the reply is kept (K191).
     Reply(String),
+    /// A payment this wallet signed: its final text is kept (K191).
+    /// `waiting`: signed and not in a block yet.
+    Signed { op: String, waiting: bool },
     None,
 }
 
@@ -218,6 +221,46 @@ struct SendRow {
     locked: bool,
     /// The contact it was sent to, when it went through the transport.
     to: Option<String>,
+    /// The block its kernel was seen in.
+    kernel_height: Option<u64>,
+    /// The wallet signed it and keeps the final text.
+    signed: bool,
+}
+
+/// An incoming payment as the wallet lists it.
+#[derive(Clone, Debug, Default)]
+struct IncomingRow {
+    value: u64,
+    abandoned: bool,
+    status: String,
+    slate_id: String,
+    /// The block its kernel was seen in.
+    kernel_height: Option<u64>,
+    /// The reply made to it is kept by the wallet.
+    reply_kept: bool,
+}
+
+/// How many confirmations a payment seen in block `kernel` has when the
+/// wallet stands at block `tip`: the block it is in counts as the first.
+fn confirmations(kernel: Option<u64>, tip: Option<u64>) -> Option<u64> {
+    let (kernel, tip) = (kernel?, tip?);
+    Some(tip.checked_sub(kernel)?.saturating_add(1))
+}
+
+/// The line under an incoming payment (K190): the word the wallet gives
+/// it, and how many confirmations it has of how many it needs.
+fn incoming_words(row: &IncomingRow, tip: Option<u64>, k_conf: u64) -> (String, i32) {
+    if row.abandoned {
+        return (tr("abandoned", "брошен").into(), 0);
+    }
+    let have = confirmations(row.kernel_height, tip);
+    match (row.status.as_str(), have) {
+        ("confirmed", Some(have)) => (fill(tr("received · confirmations: {}", "получено · подтверждений: {}"), &[&crate::sync::spaced(have)]), 1),
+        ("confirmed", None) => (tr("received", "получено").into(), 1),
+        ("preliminary", Some(have)) if k_conf > 0 => (fill(tr("in a block · confirmations: {} of {}", "в блоке · подтверждений: {} из {}"), &[&crate::sync::spaced(have), &crate::sync::spaced(k_conf)]), 2),
+        ("preliminary", _) => (tr("preliminary", "предварительно").into(), 2),
+        _ => (tr("not in a block yet", "ещё не в блоке").into(), 2),
+    }
 }
 
 /// What a payment waits for from the user, if anything. Every payment that
@@ -324,6 +367,8 @@ struct Flow {
     /// The owner switched a part on or off in an open wallet (O42): once
     /// the wallet is locked its process is started anew without that part.
     restart_after_lock: bool,
+    /// The signed payment whose text is open and can be sent to the network again.
+    resend: Option<String>,
     /// For that start: where the wallet process's notifications go.
     notes: Option<Arc<Mutex<VecDeque<Value>>>>,
     /// The profile folder, if the arguments name one.
@@ -603,7 +648,11 @@ struct View {
     transport_ready: bool,
     sends: Vec<SendRow>,
     /// Amount, abandoned, status, slate id.
-    incoming: Vec<(u64, bool, String, String)>,
+    incoming: Vec<IncomingRow>,
+    /// Confirmations after which an incoming payment is "received", as the wallet goes by.
+    k_conf: u64,
+    /// The wallet's block when the payments were listed.
+    history_tip: Option<u64>,
     contacts: Vec<ContactRec>,
     auto_on: Option<bool>,
     /// Payments that arrived at the wallet's address through Tor and wait
@@ -771,7 +820,18 @@ fn gather_from(
             gone: count("gone").unwrap_or(0),
         });
     }
-    if let Ok(h) = call("paycore.history", json!({})) {
+    // K190: the owner's number of confirmations for "received" is told to
+    // the wallet whenever the wallet goes by another one
+    let mut history = call("paycore.history", json!({}));
+    let wanted = crate::confirmations();
+    if let (Ok(h), true) = (&history, wanted != 0) {
+        if h.get("k_conf").and_then(Value::as_u64) != Some(wanted) && call("paycore.settings.confirmations", json!({ "count": wanted })).is_ok() {
+            history = call("paycore.history", json!({}));
+        }
+    }
+    if let Ok(h) = history {
+        view.k_conf = h.get("k_conf").and_then(Value::as_u64).unwrap_or(0);
+        view.history_tip = h.get("tip_height").and_then(Value::as_u64);
         for send in h.get("sends").and_then(Value::as_array).into_iter().flatten() {
             view.sends.push(SendRow {
                 op: text(send, "op").unwrap_or_default(),
@@ -782,10 +842,19 @@ fn gather_from(
                 invoice: send.get("invoice").and_then(Value::as_bool) == Some(true),
                 locked: send.get("locked").and_then(Value::as_bool) == Some(true),
                 to: text(send, "deliver_to"),
+                kernel_height: send.get("kernel_height").and_then(Value::as_u64),
+                signed: send.get("signed").and_then(Value::as_bool) == Some(true),
             });
         }
         for inc in h.get("incoming").and_then(Value::as_array).into_iter().flatten() {
-            view.incoming.push((nano(field(inc, "amount")), inc.get("abandoned").and_then(Value::as_bool).unwrap_or(false), text(inc, "status").unwrap_or_default(), text(inc, "slate_id").unwrap_or_default()));
+            view.incoming.push(IncomingRow {
+                value: nano(field(inc, "amount")),
+                abandoned: inc.get("abandoned").and_then(Value::as_bool).unwrap_or(false),
+                status: text(inc, "status").unwrap_or_default(),
+                slate_id: text(inc, "slate_id").unwrap_or_default(),
+                kernel_height: inc.get("kernel_height").and_then(Value::as_u64),
+                reply_kept: inc.get("reply_kept").and_then(Value::as_bool) == Some(true),
+            });
         }
     }
     if let Ok(c) = call("paycore.contacts.list", json!({})) {
@@ -919,6 +988,9 @@ fn apply(app: &App, view: View) {
         f.journal.clone()
     });
     crate::show_sync(app, &view.sync, &journal);
+    if view.k_conf > 0 {
+        app.set_confirmations(i32::try_from(view.k_conf).unwrap_or(i32::MAX));
+    }
     // where the files are (O40): the folder of the profile, and the guards;
     // both are this program's own words and are shown whole, to be copied
     app.set_files_path(own_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default().into());
@@ -944,6 +1016,11 @@ fn apply(app: &App, view: View) {
         let mut waits = Vec::new();
         for row in &view.sends {
             let (sub, tone) = send_state(&row.state, row.invoice, row.locked);
+            // in a block: how deep it lies by now (K190)
+            let sub = match confirmations(row.kernel_height, view.history_tip).filter(|_| row.state == "confirmed") {
+                Some(have) => fill(tr("in a block · confirmations: {}", "в блоке · подтверждений: {}"), &[&crate::sync::spaced(have)]),
+                None => sub.to_string(),
+            };
             let who = if row.invoice {
                 tr("Invoice paid", "Оплата счёта").into()
             } else {
@@ -951,26 +1028,25 @@ fn apply(app: &App, view: View) {
             };
             ops.push(Op { who: who.into(), sub: sub.into(), amount: format!("−{}", amount(row.amount.saturating_add(row.fee))).into(), tone, show: false });
             // the text of a payment that still waits for its reply can be shown again
-            refs.push(if row.state == "prepared" && !row.locked && !row.invoice && row.to.is_none() { OpRef::Send(row.op.clone()) } else { OpRef::None });
+            refs.push(if row.state == "prepared" && !row.locked && !row.invoice && row.to.is_none() {
+                OpRef::Send(row.op.clone())
+            } else if row.signed {
+                // every signed payment keeps its final text (K191)
+                OpRef::Signed { op: row.op.clone(), waiting: row.state == "finalized" && !row.invoice }
+            } else {
+                OpRef::None
+            });
             waits.extend(wait_of(row));
         }
         f.locked_amounts = view.sends.iter().filter(|row| row.locked).map(|row| (row.op.clone(), row.amount)).collect();
-        for (value, abandoned, status, slate_id) in &view.incoming {
-            // the reply made in this run of the window is still at hand
-            refs.push(if !*abandoned && f.replies.contains_key(slate_id) { OpRef::Reply(slate_id.clone()) } else { OpRef::None });
-            let (label, tone) = if *abandoned {
-                (tr("abandoned", "брошен"), 0)
-            } else {
-                match status.as_str() {
-                    "confirmed" => (tr("confirmed", "подтверждён"), 1),
-                    "preliminary" => (tr("preliminary", "предварительно"), 2),
-                    _ => (tr("not confirmed", "не подтверждён"), 2),
-                }
-            };
+        for row in &view.incoming {
+            // the reply made to it is kept by the wallet and can be shown again
+            refs.push(if !row.abandoned && row.reply_kept { OpRef::Reply(row.slate_id.clone()) } else { OpRef::None });
+            let (label, tone) = incoming_words(row, view.history_tip, view.k_conf);
             ops.push(Op {
                 who: tr("Incoming", "Входящий").into(),
                 sub: label.into(),
-                amount: format!("+{}", amount(*value)).into(),
+                amount: format!("+{}", amount(row.value)).into(),
                 tone,
                 show: false,
             });
@@ -1398,6 +1474,8 @@ fn show_out(app: &App, title: &str, note: &str, out: &str, wants_reply: bool) {
     app.set_out_text(out.into());
     app.set_out_wants_reply(wants_reply);
     app.set_out_can_tor(false);
+    app.set_out_can_resend(false);
+    app.set_out_resend_note(SharedString::new());
     app.set_out_waiting(false);
     with(|f| f.tor_wait = None);
     app.set_sheet_busy(false);
@@ -1836,6 +1914,33 @@ fn reopen_by_hand(app: &App, op: String) {
     );
 }
 
+/// What to do with a payment that is signed and has not got into a block
+/// (O43): said next to its text.
+#[allow(non_snake_case)]
+fn WAITING_NOTE() -> &'static str {
+    tr(
+        "Signed, not in a block yet. The wallet keeps sending it by itself. You can: send it to the network again now; if Tor is the trouble — try Tor bridges, allow sending directly, or switch Tor off (the node then sees your address); or pass this text to the recipient as proof that you signed. A signed payment cannot be cancelled.",
+        "Подписан, но в блок ещё не попал. Кошелёк сам отправляет его снова. Что можно сделать: отправить в сеть ещё раз сейчас; если мешает Tor — попробовать мосты Tor, разрешить отправку напрямую или выключить Tor (тогда нода увидит ваш адрес); либо передать этот текст получателю как подтверждение вашей подписи. Отменить подписанный платёж нельзя.",
+    )
+}
+
+/// The final text of a payment this wallet signed (K191), and - while it
+/// waits for a block - what can be done about it.
+fn show_signed(app: &App, op: String, waiting: bool) {
+    let Some(client) = client() else { return };
+    let asked = op.clone();
+    spawn(app, move || client.call("paycore.send.result", json!({ "op": asked }), QUICK), move |app, out| {
+        let Some(slate) = out.ok().and_then(|v| text(&v, "slate")).filter(|t| !t.is_empty()) else {
+            return app.set_wait_note(tr("The wallet did not give the payment's text", "Кошелёк не выдал текст платежа").into());
+        };
+        let note = if waiting { WAITING_NOTE() } else { tr("The final text of this payment, with your signature.", "Итоговый текст этого платежа, с вашей подписью.") };
+        show_out(app, tr("Signed payment", "Подписанный платёж"), note, &slate, false);
+        with(|f| f.resend = waiting.then_some(op));
+        app.set_out_can_resend(waiting);
+        app.set_out_resend_note(SharedString::new());
+    });
+}
+
 // ----- the conversation, the key for messages, auto-receive, the password
 
 /// Whether the wallet process of this window answers (for the scenario).
@@ -1982,13 +2087,50 @@ fn wire_more(app: &App) {
                 app.set_page(1);
                 reopen_by_hand(&app, op);
             }
-            OpRef::Reply(slate_id) => {
-                let Some(reply) = with(|f| f.replies.get(&slate_id).cloned()) else { return };
+            OpRef::Signed { op, waiting } => {
                 app.set_page(1);
+                show_signed(&app, op, waiting);
+            }
+            OpRef::Reply(slate_id) => {
+                app.set_page(1);
+                let Some(reply) = with(|f| f.replies.get(&slate_id).cloned()) else {
+                    // not answered in this run of the window: the wallet keeps it
+                    let Some(client) = client() else { return };
+                    spawn(&app, move || client.call("paycore.receive.reply", json!({ "slate_id": slate_id }), QUICK), |app, out| match out.ok().and_then(|v| text(&v, "slate")) {
+                        Some(reply) => show_out(app, tr("Reply to the sender", "Ответ отправителю"), tr("The reply you made to this payment, if the sender lost it.", "Ваш ответ на этот платёж — если отправитель его потерял."), &reply, false),
+                        None => app.set_wait_note(tr("The wallet did not give the payment's text", "Кошелёк не выдал текст платежа").into()),
+                    });
+                    return;
+                };
                 show_out(&app, tr("Reply to the sender", "Ответ отправителю"), tr("The reply you made to this payment, if the sender lost it.", "Ваш ответ на этот платёж, если отправитель его потерял."), &reply, false);
             }
             OpRef::None => {}
         }
+    });
+    let weak = app.as_weak();
+    app.on_out_resend(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let (Some(op), Some(client)) = (with(|f| f.resend.clone()), client()) else { return };
+        app.set_out_resend_note(tr("Sending…", "Отправляю…").into());
+        // the same stored transaction; nothing is signed again
+        spawn(&app, move || client.call("paycore.send.broadcast", json!({ "op": op }), SIGN), |app, out| {
+            let said = match out.as_ref().ok().and_then(|v| v.get("outcome")).and_then(Value::as_str) {
+                Some("accepted") => tr("The network took it. It will show as in a block once it is.", "Сеть приняла. Когда попадёт в блок, это будет видно в операциях."),
+                Some("rejected") => tr("The network refused it. Look at the payment's state in the payments.", "Сеть отказала. Посмотрите состояние платежа в операциях."),
+                Some(_) => tr("Handed over; the answer is not known yet. The wallet keeps trying.", "Передан; ответ пока неизвестен. Кошелёк продолжает попытки."),
+                None => tr("Could not be sent now. The wallet keeps trying.", "Сейчас отправить не удалось. Кошелёк продолжает попытки."),
+            };
+            app.set_out_resend_note(said.into());
+        });
+    });
+    let weak = app.as_weak();
+    app.on_set_confirmations(move |count| {
+        let Some(app) = weak.upgrade() else { return };
+        let count = u64::try_from(count).unwrap_or(1).clamp(1, 1000);
+        crate::set_confirmations(count);
+        app.set_confirmations(i32::try_from(count).unwrap_or(1));
+        app.global::<crate::ui::Settings>().invoke_save();
+        refresh(&app);
     });
     let weak = app.as_weak();
     app.on_chat_pay(move || {
@@ -3389,7 +3531,7 @@ mod snapshot_tests {
         slint::platform::set_platform(Box::new(crate::keys_tests::Plain(window)))?;
         let app = App::new()?;
         let row = |op: &str, state: &str, to: Option<&str>, invoice: bool, locked: bool| SendRow {
-            op: op.into(), state: state.into(), amount: 1_000_000_000, fee: 23_000_000, held: false, invoice, locked, to: to.map(str::to_string),
+            op: op.into(), state: state.into(), amount: 1_000_000_000, fee: 23_000_000, held: false, invoice, locked, to: to.map(str::to_string), kernel_height: None, signed: false,
         };
         apply(&app, View {
             sends: vec![
@@ -3399,7 +3541,7 @@ mod snapshot_tests {
                 row("d", "prepared", None, true, false),
                 row("e", "prepared", None, false, true),
             ],
-            incoming: vec![(5, false, "confirmed".into(), "f".into())],
+            incoming: vec![IncomingRow { value: 5, status: "confirmed".into(), slate_id: "f".into(), ..IncomingRow::default() }],
             ..View::default()
         });
         // the newest first: the incoming payment, then e, d, c, b, a
@@ -3507,6 +3649,8 @@ mod snapshot_tests {
             invoice: false,
             locked,
             to: to.map(str::to_string),
+            kernel_height: None,
+            signed: false,
         };
         let kind = |row: &SendRow| match wait_of(row) {
             None => "none",
@@ -3607,5 +3751,30 @@ mod part_tests {
         assert_eq!(crate::chosen_args(&bare, true, true, false), v(&["--profile", "p"]));
         // a name at the very end, without its value, is dropped alone
         assert_eq!(crate::chosen_args(&v(&["--profile", "p", "--onion"]), false, true, false), v(&["--profile", "p"]));
+    }
+}
+
+#[cfg(test)]
+mod payment_line_tests {
+    use super::*;
+
+    /// K190: the block a payment is in counts as its first confirmation;
+    /// an incoming payment says how many it has of how many make it
+    /// "received", and nothing is counted without both blocks.
+    #[test]
+    fn confirmations_are_counted_and_said() {
+        assert_eq!(confirmations(Some(100), Some(100)), Some(1));
+        assert_eq!(confirmations(Some(100), Some(109)), Some(10));
+        assert_eq!(confirmations(Some(101), Some(100)), None, "a block above the tip");
+        assert_eq!(confirmations(None, Some(100)), None);
+        assert_eq!(confirmations(Some(100), None), None);
+        let row = |status: &str, kernel: Option<u64>| IncomingRow { value: 5, status: status.into(), slate_id: "a".into(), kernel_height: kernel, ..IncomingRow::default() };
+        assert_eq!(incoming_words(&row("preliminary", Some(100)), Some(102), 10), ("in a block · confirmations: 3 of 10".into(), 2));
+        assert_eq!(incoming_words(&row("confirmed", Some(100)), Some(111), 10), ("received · confirmations: 12".into(), 1));
+        assert_eq!(incoming_words(&row("confirmed", None), Some(111), 10), ("received".into(), 1));
+        assert_eq!(incoming_words(&row("preliminary", None), Some(111), 10), ("preliminary".into(), 2));
+        assert_eq!(incoming_words(&row("not_confirmed", Some(100)), Some(111), 10), ("not in a block yet".into(), 2));
+        let gone = IncomingRow { abandoned: true, ..row("confirmed", Some(100)) };
+        assert_eq!(incoming_words(&gone, Some(111), 10), ("abandoned".into(), 0));
     }
 }

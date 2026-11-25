@@ -990,6 +990,12 @@ export component App inherits Window {
     in property <string> addr-line;
     in property <bool> addr-good;
     in property <bool> out-can-tor;
+    in property <bool> out-can-resend;
+    in property <string> out-resend-note;
+    callback out-resend();
+    // confirmations after which an incoming payment is called received (K190)
+    in property <int> confirmations: 10;
+    callback set-confirmations(int);
     in property <bool> out-waiting;
     // the wallet has Tor for payments to an address
     in property <bool> tor-address;
@@ -1135,6 +1141,8 @@ export component App inherits Window {
         }
         if root.page == 5: OpsPage {
             ops: root.all-ops;
+            confirmations: root.confirmations;
+            set-confirmations(n) => { root.set-confirmations(n); }
             back => { root.page = 1; }
             show(i) => { root.op-show(i); }
         }
@@ -1155,6 +1163,9 @@ export component App inherits Window {
             out: root.out-text;
             wants-reply: root.out-wants-reply;
             can-tor: root.out-can-tor;
+            can-resend: root.out-can-resend;
+            resend-note: root.out-resend-note;
+            resend => { root.out-resend(); }
             waiting: root.out-waiting;
             tor => { root.out-tor(); }
             busy: root.sheet-busy;

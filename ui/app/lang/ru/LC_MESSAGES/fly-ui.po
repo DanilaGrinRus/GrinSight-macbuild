@@ -752,3 +752,15 @@ msgstr "Отмена"
 
 msgid "Tor is switched off: every payment is a text you pass on yourself."
 msgstr "Tor выключен: каждый платёж — текст, который вы передаёте сами."
+
+msgid "Send to the network again"
+msgstr "Отправить в сеть ещё раз"
+
+msgid "Received after"
+msgstr "Считать полученным после"
+
+msgid "confirmations"
+msgstr "подтверждений"
+
+msgid "A payment gets its first confirmation with the block it is in, and one more with every block after it. Here you choose how many make an incoming payment “received”: one at least. It is a word about the status only — it does not change what can be spent."
+msgstr "Первое подтверждение платёж получает с блоком, в который попал, и ещё по одному — с каждым следующим блоком. Здесь вы выбираете, сколько их нужно, чтобы входящий платёж считался «полученным»: не меньше одного. Это только слово о статусе — на то, что можно тратить, оно не влияет."

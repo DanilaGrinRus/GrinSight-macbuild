@@ -599,7 +599,7 @@ pub(crate) fn words(kind: Kind) -> (&'static str, &'static str) {
         ),
         Kind::NotSent => (
             tr("A transaction is not sent yet", "Транзакция ещё не отправлена"),
-            tr("It is sent again by itself. Check the connection. If Tor is closed on this network, you can allow direct sending in the options of the first screen.", "Она отправляется снова сама. Проверьте соединение. Если в этой сети закрыт Tor, прямую отправку можно разрешить в настройках первого экрана."),
+            tr("It is sent again by itself. Check the connection. Open the payment in Recent payments: there you can send it to the network again now. If Tor is closed on this network: try Tor bridges, allow direct sending in the options of the first screen, or switch Tor off — the node then sees your address.", "Она отправляется снова сама. Проверьте соединение. Откройте платёж в «Последних операциях»: там его можно отправить в сеть ещё раз сейчас. Если в этой сети закрыт Tor: попробуйте мосты Tor, разрешите прямую отправку в опциях первого экрана или выключите Tor — тогда нода увидит ваш адрес."),
         ),
         Kind::DeliveryDown => (
             tr("Message delivery stopped", "Доставка сообщений остановилась"),

@@ -146,6 +146,9 @@ export component ChatPage inherits Rectangle {
 // Every payment, newest first.
 export component OpsPage inherits Rectangle {
     in property <[OpLine]> ops;
+    // confirmations after which an incoming payment is called received (K190)
+    in property <int> confirmations: 10;
+    callback set-confirmations(int);
     callback back();
     callback show(int);
     Ground { }
@@ -157,6 +160,25 @@ export component OpsPage inherits Rectangle {
             height: 46px;
             Btn { text: @tr("Back"); font-size: 13px; clicked => { root.back(); } }
             Heading { text: @tr("All payments"); font-size: 17px; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        Card {
+            VerticalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Received after"); color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                    Btn { text: "−"; font-size: 14px; min-height: 30px; min-width: 34px; clicked => { if (root.confirmations > 1) { root.set-confirmations(root.confirmations - 1); } } }
+                    Text { text: root.confirmations; color: Theme.text; font-family: "DejaVu Sans Mono"; font-size: 14px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; min-width: 30px; }
+                    Btn { text: "+"; font-size: 14px; min-height: 30px; min-width: 34px; clicked => { if (root.confirmations < 1000) { root.set-confirmations(root.confirmations + 1); } } }
+                    Text { text: @tr("confirmations"); color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; conf-ask := Ask { } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if conf-ask.open: Muted { text: @tr("A payment gets its first confirmation with the block it is in, and one more with every block after it. Here you choose how many make an incoming payment “received”: one at least. It is a word about the status only — it does not change what can be spent."); font-size: 12px; wrap: word-wrap; }
+            }
         }
         Card {
             vertical-stretch: 1;
