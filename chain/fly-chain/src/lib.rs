@@ -169,6 +169,17 @@ pub fn starting_point(net: Net, data_dir: &Path) -> Result<Point, String> {
             .map_err(|_| "the test network needs a starting point in the data directory".to_string()),
     }
 }
+/// How the user wants transactions sent.
+#[derive(Clone, Debug, Default)]
+pub struct Sending {
+    /// The user agreed that a transaction Tor fails to send goes out from
+    /// this computer's address.
+    pub direct_post: bool,
+    /// The user switched Tor off (K189).
+    pub tor_off: bool,
+    /// Tor bridges the user chose, one a line; empty for none.
+    pub tor_bridges: String,
+}
 
 /// Start the node on a thread of its own. `genesis` is the genesis hash the
 /// caller expects for `net`; a mismatch means caller and program disagree
@@ -180,8 +191,7 @@ pub fn start(
     genesis: [u8; 32],
     data_dir: PathBuf,
     peers: Vec<String>,
-    direct_post: bool,
-    tor_bridges: String,
+    sending: Sending,
     stop: Arc<AtomicBool>,
 ) -> Result<(SharedView, SyncSender<Event>, JoinHandle<()>), String> {
     let point = starting_point(net, &data_dir)?;
@@ -200,8 +210,9 @@ pub fn start(
         peers,
         record: point.record,
         point: point.kind,
-        direct_post,
-        tor_bridges,
+        direct_post: sending.direct_post,
+        tor_off: sending.tor_off,
+        tor_bridges: sending.tor_bridges,
     };
     let shared = view.clone();
     let (events, inbox) = std::sync::mpsc::sync_channel::<Event>(256);

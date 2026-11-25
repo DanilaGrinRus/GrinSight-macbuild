@@ -322,6 +322,7 @@ pub(crate) fn open(
                 genesis: identity.genesis,
                 retry: given.retry,
                 direct_post: given.direct_post,
+                tor_off: given.tor_off,
             };
             Some(crate::chain::Link::start(launcher, chain_report.clone()))
         }

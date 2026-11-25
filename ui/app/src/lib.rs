@@ -149,6 +149,70 @@ pub(crate) fn set_direct(on: bool) {
     DIRECT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The two parts the owner can switch off (O42, K189): Tor - no payments
+/// to an address, no messages, transactions straight to the network - and
+/// Nostr - no messages and no payments to contacts. Off means the program
+/// of that part is not started at all.
+static TOR_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static NOSTR_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_tor_off(off: bool) {
+    TOR_OFF.store(off, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn tor_off() -> bool {
+    TOR_OFF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_nostr_off(off: bool) {
+    NOSTR_OFF.store(off, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn nostr_off() -> bool {
+    NOSTR_OFF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The wallet process's arguments as the owner's choices make them, from
+/// the arguments the program has for everything switched on. Nostr off:
+/// no message program. Tor off: no message program either (it speaks
+/// through Tor), no program for the address, and the chain program is told
+/// to bring no Tor up. The consent to the direct way is passed as it is.
+pub(crate) fn chosen_args(base: &[String], direct: bool, tor_off: bool, nostr_off: bool) -> Vec<String> {
+    let mut out = Vec::with_capacity(base.len().saturating_add(2));
+    let mut it = base.iter();
+    while let Some(arg) = it.next() {
+        let dropped = match arg.as_str() {
+            "--transport" | "--relay" => tor_off || nostr_off,
+            "--onion" => tor_off,
+            "--chain-direct-post" | "--chain-no-tor" => {
+                // said anew below, never twice
+                continue;
+            }
+            _ => false,
+        };
+        if dropped {
+            // the value goes with its name
+            let _ = it.next();
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    if out.iter().any(|a| a == "--chain") {
+        if tor_off {
+            out.push("--chain-no-tor".into());
+        }
+        if direct {
+            out.push("--chain-direct-post".into());
+        }
+    }
+    out
+}
+
+/// The same with the choices as they stand now.
+pub(crate) fn args_now(base: &[String]) -> Vec<String> {
+    chosen_args(base, direct(), tor_off(), nostr_off())
+}
+
 fn direct() -> bool {
     DIRECT.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -185,6 +249,8 @@ fn wire_settings(app: &App, path: Option<PathBuf>) {
             match line.trim() {
                 "lang=ru" => russian = true,
                 "direct=on" => set_direct(true),
+                "tor=off" => set_tor_off(true),
+                "nostr=off" => set_nostr_off(true),
                 "delivery=hand" => app.global::<Settings>().set_by_hand(true),
                 "theme=emerald" => app.global::<Theme>().set_name(ThemeName::Emerald),
                 "theme=ice" => app.global::<Theme>().set_name(ThemeName::Ice),
@@ -209,11 +275,13 @@ fn wire_settings(app: &App, path: Option<PathBuf>) {
         }
         if let Some(path) = &path {
             let text = format!(
-                "lang={}\ntheme={}\ndirect={}\ndelivery={}\n",
+                "lang={}\ntheme={}\ndirect={}\ndelivery={}\ntor={}\nnostr={}\n",
                 if russian { "ru" } else { "en" },
                 theme_word(app.global::<Theme>().get_name()),
                 if direct() { "on" } else { "off" },
-                if app.global::<Settings>().get_by_hand() { "hand" } else { "tor" }
+                if app.global::<Settings>().get_by_hand() { "hand" } else { "tor" },
+                if tor_off() { "off" } else { "on" },
+                if nostr_off() { "off" } else { "on" }
             );
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -239,6 +307,8 @@ pub(crate) fn show_sync(app: &App, facts: &sync::Facts, journal: &sync::Journal)
     app.set_sync_rest(model(sync::chain_rest(facts).into_iter().map(SharedString::from).collect()));
     // the state of both Tors, said outright
     let (messages, transactions) = sync::tor_lines(facts, direct());
+    app.set_tor_on(!facts.tor_off);
+    app.set_nostr_on(!facts.nostr_off);
     app.set_tor_line(messages.0.into());
     app.set_tx_line(transactions.0.into());
     app.set_tx_good(transactions.1);
@@ -288,6 +358,8 @@ fn sample_facts() -> sync::Facts {
         confirmed_time: Some(1_795_480_000),
         k_conf: Some(10),
         search: Some(sync::Search { state: "done".into(), next: None, pieces: 310, found: 3, gone: 1 }),
+        tor_off: false,
+        nostr_off: false,
     }
 }
 
@@ -519,10 +591,9 @@ fn run_window(args: &Args) {
     app.global::<Device>().set_phone(cfg!(target_os = "android"));
     wire_settings(&app, settings_path(args));
     app.set_direct_post(direct());
-    let mut host_args = args.host_args.clone();
-    if direct() && host_args.iter().any(|a| a == "--chain") && !host_args.iter().any(|a| a == "--chain-direct-post") {
-        host_args.push("--chain-direct-post".into());
-    }
+    app.set_tor_on(!tor_off());
+    app.set_nostr_on(!nostr_off());
+    let host_args = args_now(&args.host_args);
     // The host lives as long as the window; dropping it locks the profile.
     let _live = match &args.host {
         Some(host) => match live::Live::start(&app, host, &host_args) {

@@ -83,6 +83,10 @@ pub struct Job {
     pub nodes: Vec<SocketAddr>,
 }
 
+/// Said when there is no Tor to send through: it did not come up, or the
+/// user switched it off. A try that ends so is not made with the next node.
+pub const TOR_DOWN: &str = "Tor did not come up";
+
 /// How a connection to a node is made.
 pub enum Dial {
     /// Through Tor, brought up under this directory when first needed.
@@ -103,6 +107,10 @@ pub enum Dial {
     /// read (a secure channel) or what is public anyway (a transaction).
     #[cfg(target_os = "emscripten")]
     Gateway,
+    /// The user switched Tor off (K189): no Tor is brought up and nothing
+    /// is reached this way; every try ends as when Tor does not come up,
+    /// and the transaction goes over the program's own connections.
+    Off,
     /// Straight to the node: only in a test build, for nodes on this
     /// computer. `up` false: as if Tor could not be brought up.
     #[cfg(feature = "test-net")]
@@ -114,7 +122,10 @@ pub enum Dial {
 
 impl Dial {
     /// How this build reaches nodes for the data directory `dir`.
-    pub fn of(dir: PathBuf, bridges: String) -> Dial {
+    pub fn of(dir: PathBuf, bridges: String, off: bool) -> Dial {
+        if off {
+            return Dial::Off;
+        }
         #[cfg(feature = "test-net")]
         {
             let _ = bridges;
@@ -136,6 +147,7 @@ impl Dial {
     /// An address on this computer that leads to `host` at `port`.
     fn open(&mut self, host: &str, port: u16) -> Result<SocketAddr, String> {
         match self {
+            Dial::Off => Err(TOR_DOWN.to_string()),
             #[cfg(target_os = "emscripten")]
             Dial::Gateway => crate::net::lookup(host, Some(port)).into_iter().next().ok_or_else(|| "the gateway found no address of the node".to_string()),
             #[cfg(not(target_os = "emscripten"))]
@@ -147,13 +159,13 @@ impl Dial {
                     let started = fly_chain_tor::Tor::start_through(dir, START_WITHIN, &chosen, &fly_chain_tor::own_program());
                     *tor = Some(started.map_err(|e| e.to_string())?);
                 }
-                let tor = tor.as_ref().ok_or("Tor did not come up")?;
+                let tor = tor.as_ref().ok_or(TOR_DOWN)?;
                 tor.bridge(host, port, REACH_WITHIN).map(|bridge| bridge.at).map_err(|e| e.to_string())
             }
             #[cfg(feature = "test-net")]
             Dial::Straight { up } => {
                 if !*up {
-                    return Err("Tor did not come up".to_string());
+                    return Err(TOR_DOWN.to_string());
                 }
                 use std::net::ToSocketAddrs;
                 (host, port)
@@ -249,7 +261,7 @@ fn send(setup: &mut Setup, job: &Job) -> Result<Way, String> {
         for source in &order {
             let at = match setup.dial.open(&source.host, source.port) {
                 Ok(at) => at,
-                Err(e) if e == "Tor did not come up" => return Err(e),
+                Err(e) if e == TOR_DOWN => return Err(e),
                 Err(e) => {
                     why = e;
                     continue;
@@ -269,7 +281,7 @@ fn send(setup: &mut Setup, job: &Job) -> Result<Way, String> {
     for to in from_turn(&job.nodes, job.turn).iter().take(TRIES) {
         let at = match setup.dial.open(&to.ip().to_string(), to.port()) {
             Ok(at) => at,
-            Err(e) if e == "Tor did not come up" => return Err(e),
+            Err(e) if e == TOR_DOWN => return Err(e),
             Err(e) => {
                 why = e;
                 continue;

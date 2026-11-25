@@ -707,3 +707,45 @@ msgstr "Бледное кольцо — не начато. Кольцо — ид
 
 msgid "Which characters a password may have"
 msgstr "Какие символы подходят для пароля"
+
+msgid "Tor hides where you are on the network. Bridges are for places where Tor is blocked. Off: nothing of Tor is started — no payments to an address and no messages, and a transaction goes to the network directly, so the node sees your address."
+msgstr "Tor скрывает, где вы в сети. Мосты нужны там, где Tor заблокирован. Выключен: от Tor не запускается ничего — нет платежей на адрес и сообщений, а транзакция идёт в сеть напрямую, и нода видит ваш адрес."
+
+msgid "Off · nodes will see the IP of "
+msgstr "Выкл · ноды увидят IP "
+
+msgid "Messages (Nostr)"
+msgstr "Сообщения (Nostr)"
+
+msgid "Messages and payments to saved contacts travel through Nostr servers, over Tor. Off: the program for them is not started; payments go by hand or to an address."
+msgstr "Сообщения и платежи сохранённым контактам идут через серверы Nostr, поверх Tor. Выключены: программа для них не запускается; платежи передаются вручную или на адрес."
+
+msgid "Off · payments to contacts go by hand"
+msgstr "Выкл · платежи контактам — вручную"
+
+msgid "Do not work without Tor"
+msgstr "Без Tor не работают"
+
+msgid "Each of the two can be switched off, in case you need to. Off means its program is not started at all. Switching takes effect at once: the wallet locks and asks for the password again."
+msgstr "Каждую из двух частей можно выключить — на всякий случай. Выключена значит, что её программа не запускается вовсе. Переключение действует сразу: кошелёк закрывается и снова спрашивает пароль."
+
+msgid "Switch Tor off? Without it there are no payments to an address and no messages, and a transaction goes to the network directly: the node sees the address of your device. The wallet locks and asks for the password again."
+msgstr "Выключить Tor? Без него нет платежей на адрес и сообщений, а транзакция идёт в сеть напрямую: нода видит адрес вашего устройства. Кошелёк закроется и снова спросит пароль."
+
+msgid "Switch Tor on? The wallet locks and asks for the password again."
+msgstr "Включить Tor? Кошелёк закроется и снова спросит пароль."
+
+msgid "Switch Nostr off? Without it there are no messages and no payments to saved contacts; everything else works. The wallet locks and asks for the password again."
+msgstr "Выключить Nostr? Без него нет сообщений и платежей сохранённым контактам; всё остальное работает. Кошелёк закроется и снова спросит пароль."
+
+msgid "Switch Nostr on? The wallet locks and asks for the password again."
+msgstr "Включить Nostr? Кошелёк закроется и снова спросит пароль."
+
+msgid "Switch off"
+msgstr "Выключить"
+
+msgid "Switch on"
+msgstr "Включить"
+
+msgid "Cancel"
+msgstr "Отмена"

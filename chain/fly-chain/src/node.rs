@@ -110,6 +110,9 @@ pub struct Settings {
     /// The user agreed that a transaction Tor fails to send goes out from
     /// this computer's address.
     pub direct_post: bool,
+    /// The user switched Tor off (K189): none is brought up, and a
+    /// transaction goes out over this program's own connections.
+    pub tor_off: bool,
     /// Tor bridges the user chose, one a line; empty for none.
     pub tor_bridges: String,
 }
@@ -1487,7 +1490,7 @@ pub fn run(settings: Settings, view: SharedView, stop: Arc<AtomicBool>, events: 
         sources.rotate_right(tips.own);
         crate::send::start(
             crate::send::Setup {
-                dial: crate::send::Dial::of(settings.data_dir.clone(), settings.tor_bridges.clone()),
+                dial: crate::send::Dial::of(settings.data_dir.clone(), settings.tor_bridges.clone(), settings.tor_off),
                 sources,
                 own: tips.own,
                 asker: tips.asker,
@@ -1525,7 +1528,8 @@ pub fn run(settings: Settings, view: SharedView, stop: Arc<AtomicBool>, events: 
         blocks_retry: None,
         old: Old::new(),
         old_since: None,
-        outbox: Outbox::new(settings.direct_post),
+        // with Tor switched off the direct way is the only one, and the user chose it
+        outbox: Outbox::new(settings.direct_post || settings.tor_off),
         trail: Trail::default(),
         watch,
         waiting_segments,

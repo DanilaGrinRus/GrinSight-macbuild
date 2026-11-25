@@ -158,6 +158,11 @@ component Login inherits Rectangle {
     in-out property <bool> options-open: true;
     in-out property <bool> testnet: false;
     in-out property <bool> direct-post: false;
+    // the two parts that can be switched off (O42)
+    in property <bool> tor-on: true;
+    in property <bool> nostr-on: true;
+    callback switch-tor(bool);
+    callback switch-nostr(bool);
     in property <string> start-point;
     in property <string> own-nodes;
     in property <string> version;
@@ -301,17 +306,28 @@ component Login inherits Rectangle {
                         VerticalLayout { alignment: center; Btn { text: @tr("Set"); font-size: 13px; clicked => { root.options(); } } }
                     }
                     OptionRow {
-                        title: @tr("How Tor is reached");
-                        why: @tr("Tor hides where you are on the network. Bridges are for places where Tor is blocked.");
-                        note: root.tor-way;
-                        VerticalLayout { alignment: center; Btn { text: @tr("Bridges"); font-size: 13px; clicked => { root.tor-options(); } } }
+                        title: "Tor";
+                        why: @tr("Tor hides where you are on the network. Bridges are for places where Tor is blocked. Off: nothing of Tor is started — no payments to an address and no messages, and a transaction goes to the network directly, so the node sees your address.");
+                        note: root.tor-on ? root.tor-way : @tr("Off · nodes will see the IP of ") + Device.of-this;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: end;
+                            if root.tor-on: VerticalLayout { alignment: center; Btn { text: @tr("Bridges"); font-size: 13px; clicked => { root.tor-options(); } } }
+                            VerticalLayout { alignment: center; Toggle { on: root.tor-on; label: "Tor"; toggled(v) => { root.switch-tor(v); } } }
+                        }
                     }
-                    OptionRow {
+                    if root.tor-on: OptionRow {
                         title: @tr("Send directly if Tor fails");
                         why: @tr("On: if Tor does not work, a payment goes out without it and the node sees your address. Off: the wallet waits for Tor.");
                         note: (root.direct-post ? @tr("On") : @tr("Off")) + @tr(" · nodes will see the IP of ") + Device.of-this;
-                        last: true;
                         VerticalLayout { alignment: center; Toggle { on: root.direct-post; label: @tr("Send directly"); toggled(v) => { root.direct-post = v; root.direct-changed(v); } } }
+                    }
+                    OptionRow {
+                        title: @tr("Messages (Nostr)");
+                        why: @tr("Messages and payments to saved contacts travel through Nostr servers, over Tor. Off: the program for them is not started; payments go by hand or to an address.");
+                        note: !root.nostr-on ? @tr("Off · payments to contacts go by hand") : root.tor-on ? @tr("On") : @tr("Do not work without Tor");
+                        last: true;
+                        VerticalLayout { alignment: center; Toggle { on: root.nostr-on; label: "Nostr"; toggled(v) => { root.switch-nostr(v); } } }
                     }
                 }
             }
@@ -504,6 +520,13 @@ component LinkCard inherits Card {
     callback make-point();
     property <bool> asked: false;
     property <bool> point-asked: false;
+    // the two parts that can be switched off, and the one being asked about: 0 none, 1 Tor, 2 Nostr (O42)
+    in property <bool> tor-on: true;
+    in property <bool> nostr-on: true;
+    callback switch-tor(bool);
+    callback switch-nostr(bool);
+    property <int> ask-part: 0;
+    property <bool> parts-asked: false;
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
@@ -527,6 +550,52 @@ component LinkCard inherits Card {
             spacing: 8px;
             VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.addr-tone == 2 ? Theme.warn : root.addr-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.addr-tone == 1 ? Theme.accent : root.addr-tone == 2 ? Theme.warn : transparent; } }
             Text { text: root.addr-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Muted { text: "Tor"; font-size: 12px; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Toggle { on: root.tor-on; label: "Tor"; toggled(v) => { root.ask-part = root.ask-part == 1 ? 0 : 1; } } }
+            Rectangle { width: 8px; }
+            Muted { text: "Nostr"; font-size: 12px; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Toggle { on: root.nostr-on; label: "Nostr"; toggled(v) => { root.ask-part = root.ask-part == 2 ? 0 : 2; } } }
+            VerticalLayout { alignment: center; padding-left: 4px; Ask { open <=> root.parts-asked; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.parts-asked: Muted { text: @tr("Each of the two can be switched off, in case you need to. Off means its program is not started at all. Switching takes effect at once: the wallet locks and asks for the password again."); font-size: 12px; wrap: word-wrap; }
+        if root.ask-part != 0: Rectangle {
+            background: Theme.bg;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Text {
+                    text: root.ask-part == 1
+                        ? (root.tor-on
+                            ? @tr("Switch Tor off? Without it there are no payments to an address and no messages, and a transaction goes to the network directly: the node sees the address of your device. The wallet locks and asks for the password again.")
+                            : @tr("Switch Tor on? The wallet locks and asks for the password again."))
+                        : (root.nostr-on
+                            ? @tr("Switch Nostr off? Without it there are no messages and no payments to saved contacts; everything else works. The wallet locks and asks for the password again.")
+                            : @tr("Switch Nostr on? The wallet locks and asks for the password again."));
+                    color: root.ask-part == 1 && root.tor-on ? Theme.warn : Theme.text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Btn {
+                        text: (root.ask-part == 1 ? root.tor-on : root.nostr-on) ? @tr("Switch off") : @tr("Switch on");
+                        primary: true;
+                        font-size: 12px;
+                        min-height: 30px;
+                        clicked => {
+                            if (root.ask-part == 1) { root.switch-tor(!root.tor-on); } else { root.switch-nostr(!root.nostr-on); }
+                            root.ask-part = 0;
+                        }
+                    }
+                    Btn { text: @tr("Cancel"); font-size: 12px; min-height: 30px; clicked => { root.ask-part = 0; } }
+                }
+            }
         }
         if root.asked: Muted { text: @tr("Through Tor everything goes slower. That is the price of privacy, not a fault."); font-size: 12px; wrap: word-wrap; }
         if root.asked: Muted { text: @tr("A faint ring: not begun. A ring: under way. A filled mark: done. The warning colour: needs your attention."); font-size: 12px; wrap: word-wrap; }
@@ -681,6 +750,10 @@ component Dashboard inherits Rectangle {
     in property <bool> point-good;
     in property <bool> point-busy;
     callback make-point();
+    in property <bool> tor-on: true;
+    in property <bool> nostr-on: true;
+    callback switch-tor(bool);
+    callback switch-nostr(bool);
     in property <[Problem]> problems;
     in property <string> problems-more;
     callback leave();
@@ -748,7 +821,7 @@ component Dashboard inherits Rectangle {
                 min-width: 340px;
                 spacing: 14px;
                 alignment: start;
-                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
+                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; tor-on: root.tor-on; nostr-on: root.nostr-on; switch-tor(v) => { root.switch-tor(v); } switch-nostr(v) => { root.switch-nostr(v); } point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
                 OpsCard { ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
                 if root.sync-details: SyncCard { rows: root.sync-rows; words: root.sync-words; }
             }
@@ -769,7 +842,7 @@ component Dashboard inherits Rectangle {
                 OpsCard { ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
                 RequisitesCard { address-groups: root.address-groups; address-full: root.address-full; phrase: root.phrase; phrase-label: root.phrase-label; identity-made: root.identity-made; open(n) => { root.open(n); } make-identity => { root.make-identity(); } }
                 ContactsCard { contacts: root.contacts; open(n) => { root.open(n); } chat(i) => { root.chat(i); } }
-                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
+                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; tor-on: root.tor-on; nostr-on: root.nostr-on; switch-tor(v) => { root.switch-tor(v); } switch-nostr(v) => { root.switch-nostr(v); } point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
                 ProblemsCard { problems: root.problems; more: root.problems-more; }
                 if root.sync-details: SyncCard { rows: root.sync-rows; words: root.sync-words; }
                 // a phone has no room for it in the top row
@@ -935,6 +1008,10 @@ export component App inherits Window {
     in property <bool> point-good;
     in property <bool> point-busy;
     callback make-point();
+    in property <bool> tor-on: true;
+    in property <bool> nostr-on: true;
+    callback switch-tor(bool);
+    callback switch-nostr(bool);
     in property <[Problem]> problems;
     in property <string> problems-more;
     callback act(int, bool);
@@ -955,6 +1032,10 @@ export component App inherits Window {
             options-open <=> root.options-open;
             testnet <=> root.testnet;
             direct-post <=> root.direct-post;
+            tor-on: root.tor-on;
+            nostr-on: root.nostr-on;
+            switch-tor(v) => { root.switch-tor(v); }
+            switch-nostr(v) => { root.switch-nostr(v); }
             live: root.live;
             has-profile: root.has-profile;
             busy: root.busy;
@@ -1030,6 +1111,10 @@ export component App inherits Window {
             set-auto(v) => { root.set-auto(v); }
             op-show(i) => { root.op-show(i); }
             sync-details <=> root.sync-details;
+            tor-on: root.tor-on;
+            nostr-on: root.nostr-on;
+            switch-tor(v) => { root.switch-tor(v); }
+            switch-nostr(v) => { root.switch-nostr(v); }
             point-note: root.point-note;
             point-good: root.point-good;
             point-busy: root.point-busy;

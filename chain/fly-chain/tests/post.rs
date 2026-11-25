@@ -440,6 +440,8 @@ struct Start {
     direct: bool,
     /// "Tor" does not come up.
     no_tor: bool,
+    /// The user switched Tor off.
+    tor_off: bool,
     /// How many of the public nodes given, the last ones, are the user's
     /// own rather than listed.
     own: usize,
@@ -470,6 +472,7 @@ fn program(tag: &str, source: &Arc<RwLock<Source>>, nodes: &[&Node], public: &[&
         peers: nodes.iter().map(|node| node.addr.to_string()).collect(),
         start_timeout_secs: 30,
         direct_post: start.direct,
+        tor_off: start.tor_off,
         tor_bridges: String::new(),
     };
     let mut chain = PipeChain::spawn(std::path::Path::new(FLY), &config, Duration::from_secs(10)).unwrap();
@@ -729,13 +732,36 @@ fn without_tor() {
     drop(chain);
 
     // with the agreement
-    let (_t, mut chain) = program("no-tor-agreed", &source, &[&a, &b], &[&public], Start { no_tor: true, direct: true, own: 0 });
+    let (_t, mut chain) = program("no-tor-agreed", &source, &[&a, &b], &[&public], Start { no_tor: true, direct: true, ..Start::default() });
     assert_eq!(chain.post(&bytes(&tx)), Posted::Unknown);
     wait_for("the stem over the program's own connection", || a.stems() + b.stems() == 1);
     assert_eq!(public.count(), 0);
     // announced to all when the stem's time is up, as before
     wait_for("the announcement", || a.pooled() == 1 && b.pooled() == 1);
     wait_for("the wallet to be told", || chain.post(&bytes(&tx)) == Posted::Accepted);
+    let text = chain.problem().unwrap_or_default();
+    assert!(!text.contains("is not sent"), "{text}");
+}
+
+/// K189: with Tor switched off by the user no "Tor" is brought up and no
+/// public node is asked through it; the transaction goes over the
+/// program's own connections at once, without the separate agreement to
+/// the direct way, and the wallet is not told of any trouble.
+#[test]
+fn with_tor_switched_off() {
+    let source = chain_with_funds();
+    let (a, b) = (Node::with_state(&source), Node::with_state(&source));
+    let public = Public::start();
+    // "Tor" would come up here, and the direct way is not agreed to
+    let (_t, mut chain) = program("tor-off", &source, &[&a, &b], &[&public], Start { tor_off: true, ..Start::default() });
+    global::set_local_chain_type(ChainTypes::AutomatedTesting);
+    let tx = Source::spend_paid(41, FEE);
+    assert_eq!(chain.post(&bytes(&tx)), Posted::Unknown);
+    wait_for("the stem over the program's own connection", || a.stems() + b.stems() == 1);
+    assert_eq!(public.count(), 0, "a public node was reached through \"Tor\"");
+    wait_for("the announcement", || a.pooled() == 1 && b.pooled() == 1);
+    wait_for("the wallet to be told", || chain.post(&bytes(&tx)) == Posted::Accepted);
+    assert_eq!(public.count(), 0);
     let text = chain.problem().unwrap_or_default();
     assert!(!text.contains("is not sent"), "{text}");
 }

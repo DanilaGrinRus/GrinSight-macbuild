@@ -17,6 +17,7 @@ fn config() -> Config {
         peers: vec!["203.0.113.5:13414".into(), "node.example:3413".into()],
         start_timeout_secs: 2,
         direct_post: false,
+        tor_off: false,
         tor_bridges: String::new(),
     }
 }
@@ -292,6 +293,15 @@ fn the_wire_form_is_exact_and_bounded() {
     let mut longer = bytes.clone();
     longer.push(0);
     assert_eq!(Config::decode(&longer), None);
+    // Tor switched off (K189) is the byte before it: yes or no, nothing else
+    let off = Config { tor_off: true, ..c.clone() };
+    let bytes = off.encode().unwrap();
+    assert_eq!(Config::decode(&bytes), Some(off));
+    let at = bytes.len() - 2;
+    assert_eq!((bytes[at], c.encode().unwrap()[at]), (1, 0));
+    let mut odd = bytes.clone();
+    odd[at] = 2;
+    assert_eq!(Config::decode(&odd), None, "neither on nor off");
     // Tor bridges cross as they were given; more than the message carries does not cross
     let lines = "obfs4 192.0.2.55:38114 316E643333645F6D79216558614D3931657A5F5F cert=abc iat-mode=0\n198.51.100.25:443 7DD62766BF2052432051D7B7E08A22F7E34A4543";
     let bridged = Config { tor_bridges: lines.into(), ..c.clone() };

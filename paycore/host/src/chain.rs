@@ -44,6 +44,8 @@ pub struct ChainProgram {
     pub retry: Duration,
     /// The user agreed to send a transaction directly when Tor fails.
     pub direct_post: bool,
+    /// The user switched Tor off: no Tor is brought up, transactions go directly.
+    pub tor_off: bool,
 }
 
 /// The chain program together with what the open profile adds.
@@ -65,6 +67,8 @@ pub struct ChainLauncher {
     pub retry: Duration,
     /// The user agreed to send a transaction directly when Tor fails.
     pub direct_post: bool,
+    /// The user switched Tor off: no Tor is brought up, transactions go directly.
+    pub tor_off: bool,
 }
 
 /// The reading end of a stream that never leaves the program. It ends when
@@ -203,6 +207,7 @@ impl HostChain {
             peers: self.launcher.peers.clone(),
             start_timeout_secs: START_TIMEOUT_SECS,
             direct_post: self.launcher.direct_post,
+            tor_off: self.launcher.tor_off,
             // read at every start: a change is taken up when the process is next started
             tor_bridges: crate::tor_bridges::text(),
         };
@@ -434,6 +439,7 @@ mod tests {
             genesis: [7; 32],
             retry: Duration::from_secs(3600),
             direct_post: false,
+            tor_off: false,
         };
         let mut link = Link::start(launcher, report.clone());
         let seen = |r: &SharedChainReport| r.lock().unwrap().clone();
@@ -498,6 +504,7 @@ mod tests {
             genesis: [7; 32],
             retry: Duration::from_secs(3600),
             direct_post: false,
+            tor_off: false,
         }
     }
 

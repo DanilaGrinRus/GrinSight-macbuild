@@ -322,6 +322,8 @@ struct Args {
     /// `--chain-direct-post`: the user agreed that a transaction may be
     /// sent from this computer's address when Tor fails.
     direct_post: bool,
+    /// `--chain-no-tor`: the user switched Tor off.
+    tor_off: bool,
     /// `--device-key-stdin`: the first line of the input is not a request
     /// but the device's key for the tail guard (see [`device_key_line`]).
     device_key_first: bool,
@@ -354,11 +356,16 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut tor_bridges = None;
     let mut peers = Vec::new();
     let mut direct_post = false;
+    let mut tor_off = false;
     let mut device_key_first = false;
     let mut it = args.iter();
     while let Some(name) = it.next() {
         if name == "--chain-direct-post" {
             direct_post = true;
+            continue;
+        }
+        if name == "--chain-no-tor" {
+            tor_off = true;
             continue;
         }
         if name == "--device-key-stdin" {
@@ -413,6 +420,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     if direct_post && chain.is_none() {
         return Err("--chain-direct-post needs --chain".to_string());
     }
+    if tor_off && chain.is_none() {
+        return Err("--chain-no-tor needs --chain".to_string());
+    }
+    // with Tor switched off nothing that needs Tor is started (K189)
+    if tor_off && (launcher.is_some() || onion.is_some()) {
+        return Err("--chain-no-tor goes with neither --transport nor --onion".to_string());
+    }
     Ok(Args {
         profile,
         guard_root,
@@ -421,6 +435,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         onion: onion.map(PathBuf::from),
         tor_bridges: tor_bridges.map(PathBuf::from),
         direct_post,
+        tor_off,
         device_key_first,
     })
 }
@@ -498,13 +513,14 @@ fn places(args: Args, setup: &Setup, device_key: Option<Zeroizing<[u8; 32]>>) ->
         data_dir: String::new(),
         retry: setup.transport_retry,
     });
-    let direct_post = args.direct_post;
+    let (direct_post, tor_off) = (args.direct_post, args.tor_off);
     let chain = args.chain.map(|(program, peers)| chain::ChainProgram {
         inside: None,
         program,
         peers,
         retry: setup.transport_retry,
         direct_post,
+        tor_off,
     });
     if let Some(file) = args.tor_bridges {
         tor_bridges::set_file(file);

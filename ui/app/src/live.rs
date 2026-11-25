@@ -321,6 +321,11 @@ struct Flow {
     /// without `--chain-direct-post`.
     program: std::path::PathBuf,
     base_args: Vec<String>,
+    /// The owner switched a part on or off in an open wallet (O42): once
+    /// the wallet is locked its process is started anew without that part.
+    restart_after_lock: bool,
+    /// For that start: where the wallet process's notifications go.
+    notes: Option<Arc<Mutex<VecDeque<Value>>>>,
     /// The profile folder, if the arguments name one.
     profile: Option<std::path::PathBuf>,
     /// the program for Tor bridges stands next to the wallet's programs
@@ -638,6 +643,8 @@ fn gather_from(
     mut call: impl FnMut(&str, Value) -> Result<Value, CallError>,
 ) -> View {
     let mut view = View { testnet: known, ..View::default() };
+    view.sync.tor_off = crate::tor_off();
+    view.sync.nostr_off = crate::nostr_off();
     if let Ok(info) = call("paycore.info", json!({})) {
         view.auto_on = match info.get("auto_receive_since") {
             Some(Value::Null) => Some(false),
@@ -2293,11 +2300,9 @@ fn respawn_host(app: &App, _direct: bool, _notes: Arc<Mutex<VecDeque<Value>>>) {
 /// Only while the wallet is locked: the login screen.
 #[cfg(not(target_os = "android"))]
 fn respawn_host(app: &App, direct: bool, notes: Arc<Mutex<VecDeque<Value>>>) {
-    let (program, mut args) = with(|f| (f.program.clone(), f.base_args.clone()));
-    // the flag belongs to the chain process: without one the host refuses it
-    if direct && args.iter().any(|a| a == "--chain") {
-        args.push("--chain-direct-post".into());
-    }
+    let (program, base) = with(|f| (f.program.clone(), f.base_args.clone()));
+    // the flags belong to the chain process: without one the host refuses them
+    let args = crate::chosen_args(&base, direct, crate::tor_off(), crate::nostr_off());
     end_session();
     with(|f| f.client = None);
     HOST.with(|h| drop(h.borrow_mut().take()));
@@ -2311,7 +2316,51 @@ fn respawn_host(app: &App, direct: bool, notes: Arc<Mutex<VecDeque<Value>>>) {
     }
 }
 
+/// A part switched on or off (O42). On the login screen the wallet process
+/// is started anew at once; in an open wallet the wallet is locked first,
+/// and its process is started anew when the lock is through - so the part
+/// is gone, or back, before the password is asked for again.
+fn switch_part(app: &App, notes: &Arc<Mutex<VecDeque<Value>>>) {
+    app.global::<crate::ui::Settings>().invoke_save();
+    app.set_tor_on(!crate::tor_off());
+    app.set_nostr_on(!crate::nostr_off());
+    if app.get_busy() {
+        return;
+    }
+    if app.get_page() == 0 {
+        respawn_host(app, crate::direct(), notes.clone());
+    } else {
+        with(|f| f.restart_after_lock = true);
+        app.invoke_leave();
+    }
+}
+
+/// After a lock: the start that a switched part was waiting for, if any.
+fn restart_if_switched(app: &App) -> bool {
+    let Some(notes) = with(|f| if std::mem::take(&mut f.restart_after_lock) { f.notes.clone() } else { None }) else {
+        return false;
+    };
+    respawn_host(app, crate::direct(), notes);
+    with(|f| f.lock_unconfirmed = false);
+    app.set_login_error(SharedString::new());
+    true
+}
+
 fn wire_options(app: &App, notes: Arc<Mutex<VecDeque<Value>>>) {
+    let weak = app.as_weak();
+    let for_tor = notes.clone();
+    app.on_switch_tor(move |on| {
+        let Some(app) = weak.upgrade() else { return };
+        crate::set_tor_off(!on);
+        switch_part(&app, &for_tor);
+    });
+    let weak = app.as_weak();
+    let for_nostr = notes.clone();
+    app.on_switch_nostr(move |on| {
+        let Some(app) = weak.upgrade() else { return };
+        crate::set_nostr_off(!on);
+        switch_part(&app, &for_nostr);
+    });
     let weak = app.as_weak();
     app.on_direct_changed(move |on| {
         let Some(app) = weak.upgrade() else { return };
@@ -2754,7 +2803,9 @@ impl Live {
         with(|f| {
             f.client = Some(first.clone());
             f.program = program.to_path_buf();
-            f.base_args = args.iter().filter(|a| a.as_str() != "--chain-direct-post").cloned().collect();
+            // everything switched on: what is switched off is taken out at each start
+            f.base_args = crate::chosen_args(args, false, false, false);
+            f.notes = Some(notes.clone());
             f.profile = args.iter().position(|a| a == "--profile").and_then(|i| args.get(i.saturating_add(1))).map(std::path::PathBuf::from);
             f.tor_program = tor_program_present(args);
         });
@@ -2873,12 +2924,18 @@ impl Live {
                 let unavailable = tr("Wallet lock was not confirmed. Retry before opening.", "Кошелёк не подтвердил блокировку. При входе она будет повторена.");
                 let Some(client) = client() else {
                     app.set_busy(false);
-                    app.set_login_error(unavailable.into());
+                    if !restart_if_switched(&app) {
+                        app.set_login_error(unavailable.into());
+                    }
                     return;
                 };
                 app.set_busy(true);
                 spawn(&app, move || client.call("host.lock", json!({}), SLOW), move |app, receipt| {
                     app.set_busy(false);
+                    // a process started anew holds no open wallet: that is a lock too
+                    if restart_if_switched(app) {
+                        return;
+                    }
                     if receipt.is_ok() {
                         with(|f| f.lock_unconfirmed = false);
                     } else {
@@ -3522,5 +3579,33 @@ mod snapshot_tests {
         }
         // not always the same two
         assert!(seen.len() > 400, "{}", seen.len());
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    /// O42, K189: what is switched off is not started. Nostr off takes the
+    /// message program out; Tor off takes out the message program and the
+    /// program for the address and tells the chain program to bring no Tor
+    /// up; the consent to the direct way is passed as it stands; nothing is
+    /// said twice, and nothing about the chain without a chain program.
+    #[test]
+    fn what_is_switched_off_is_not_started() {
+        let v = |words: &[&str]| -> Vec<String> { words.iter().map(|w| (*w).to_string()).collect() };
+        let all = v(&["--profile", "p", "--chain", "c", "--onion", "o", "--transport", "m", "--relay", "wss://r"]);
+        assert_eq!(crate::chosen_args(&all, false, false, false), all);
+        assert_eq!(crate::chosen_args(&all, true, false, false), v(&["--profile", "p", "--chain", "c", "--onion", "o", "--transport", "m", "--relay", "wss://r", "--chain-direct-post"]));
+        assert_eq!(crate::chosen_args(&all, false, false, true), v(&["--profile", "p", "--chain", "c", "--onion", "o"]));
+        assert_eq!(crate::chosen_args(&all, false, true, false), v(&["--profile", "p", "--chain", "c", "--chain-no-tor"]));
+        assert_eq!(crate::chosen_args(&all, true, true, true), v(&["--profile", "p", "--chain", "c", "--chain-no-tor", "--chain-direct-post"]));
+        // from arguments that already carry the flags: once, and only what is chosen now
+        let flagged = v(&["--profile", "p", "--chain", "c", "--chain-no-tor", "--chain-direct-post", "--onion", "o"]);
+        assert_eq!(crate::chosen_args(&flagged, false, false, false), v(&["--profile", "p", "--chain", "c", "--onion", "o"]));
+        assert_eq!(crate::chosen_args(&flagged, true, true, false), v(&["--profile", "p", "--chain", "c", "--chain-no-tor", "--chain-direct-post"]));
+        // no chain program: nothing is said about it
+        let bare = v(&["--profile", "p", "--transport", "m", "--relay", "wss://r"]);
+        assert_eq!(crate::chosen_args(&bare, true, true, false), v(&["--profile", "p"]));
+        // a name at the very end, without its value, is dropped alone
+        assert_eq!(crate::chosen_args(&v(&["--profile", "p", "--onion"]), false, true, false), v(&["--profile", "p"]));
     }
 }

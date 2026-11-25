@@ -56,6 +56,10 @@ pub(crate) struct Facts {
     pub confirmed_time: Option<u64>,
     pub k_conf: Option<u64>,
     pub search: Option<Search>,
+    /// The owner switched Tor off (O42): nothing of it is started.
+    pub tor_off: bool,
+    /// The owner switched Nostr off: the message program is not started.
+    pub nostr_off: bool,
 }
 
 /// A line of the "Synchronisation" block. `tone`: 0 plain, 1 good, 2 needs attention.
@@ -430,7 +434,11 @@ fn not_sent(f: &Facts) -> Option<String> {
 /// chain process starts it with the first payment). `direct` is the
 /// owner's consent to send a transaction without Tor when Tor fails.
 pub(crate) fn tor_lines(f: &Facts, direct: bool) -> ((String, bool), (String, bool)) {
-    let messages = if !f.answered {
+    let messages = if f.nostr_off {
+        (tr("Messages (Nostr): switched off — payments to contacts go by hand", "Сообщения (Nostr): выключены — платежи контактам передаются вручную"), false)
+    } else if f.tor_off {
+        (tr("Messages (Nostr): do not work without Tor — payments go by hand", "Сообщения (Nostr): без Tor не работают — платежи передаются вручную"), false)
+    } else if !f.answered {
         (tr("Tor for messages: unknown — the wallet does not answer", "Tor для сообщений: неизвестно — кошелёк не отвечает"), false)
     } else if !f.transport.configured {
         (tr("Tor for messages: not set up — payments go by hand", "Tor для сообщений: не настроен — платежи передаются вручную"), false)
@@ -446,6 +454,8 @@ pub(crate) fn tor_lines(f: &Facts, direct: bool) -> ((String, bool), (String, bo
     };
     let transactions = if !f.answered || !f.chain.configured {
         (tr("Tor for transactions: the network check is missing", "Tor для транзакций: нет проверки сети"), false)
+    } else if f.tor_off {
+        (tr("Tor is switched off: transactions go to the network directly, the node sees your address", "Tor выключен: транзакции идут в сеть напрямую, нода видит ваш адрес"), false)
     } else if not_sent(f).is_some() {
         (tr("Tor for transactions: the last sending failed, trying again — see Problems", "Tor для транзакций: последняя отправка не прошла, идут повторы — см. «Неполадки»"), false)
     } else if direct {
@@ -464,7 +474,7 @@ pub(crate) fn tor_tones(f: &Facts) -> (i32, i32, i32) {
     if !f.answered {
         return (2, 2, 2);
     }
-    let messages = if !f.transport.configured {
+    let messages = if f.tor_off || f.nostr_off || !f.transport.configured {
         0
     } else {
         match f.transport.phase.as_str() {
@@ -474,14 +484,15 @@ pub(crate) fn tor_tones(f: &Facts) -> (i32, i32, i32) {
             _ => 2,
         }
     };
+    // switched off by the owner, the direct way shows the computer's address: said in the colour of a warning
     let transactions = if !f.chain.configured {
         0
-    } else if not_sent(f).is_some() {
+    } else if f.tor_off || not_sent(f).is_some() {
         2
     } else {
         1
     };
-    let address = if !f.onion.configured {
+    let address = if f.tor_off || !f.onion.configured {
         0
     } else {
         match f.onion.phase.as_str() {
@@ -496,7 +507,9 @@ pub(crate) fn tor_tones(f: &Facts) -> (i32, i32, i32) {
 /// The third Tor, said outright: the one that carries payments to a Grin
 /// address and takes them at the wallet's own.
 pub(crate) fn address_line(f: &Facts) -> (String, bool) {
-    let (words, good) = if !f.answered {
+    let (words, good) = if f.tor_off {
+        (tr("Your address: does not work without Tor — payments to an address go by hand", "Ваш адрес: без Tor не работает — платежи на адрес передаются вручную"), false)
+    } else if !f.answered {
         (tr("Tor for your address: unknown — the wallet does not answer", "Tor для вашего адреса: неизвестно — кошелёк не отвечает"), false)
     } else if !f.onion.configured {
         (tr("Tor for your address: not set up — payments to an address go by hand", "Tor для вашего адреса: не настроен — платежи на адрес передаются вручную"), false)
@@ -1013,5 +1026,32 @@ mod tests {
         assert_eq!(tor_tones(&with(part("ready", "relays refuse"), part("down", "no Tor"))), (2, 1, 2));
         assert_eq!(tor_tones(&with(part("down", "x"), part("none", ""))), (2, 1, 3));
         assert_eq!(tor_tones(&with(part("none", ""), part("listening", ""))), (0, 1, 1));
+    }
+
+    /// O42: what the owner switched off is said as switched off - not as
+    /// broken, not as "not set up" - and Tor off says outright that the
+    /// node sees the address; the marks follow.
+    #[test]
+    fn what_the_owner_switched_off_is_said_so() {
+        let on = Facts { answered: true, chain: Part { configured: true, phase: "ready".into(), ..Part::default() }, transport: Part { configured: true, phase: "ready".into(), ..Part::default() }, onion: Part { configured: true, phase: "listening".into(), ..Part::default() }, ..Facts::default() };
+        assert_eq!(tor_tones(&on), (1, 1, 1));
+        // the programs are not started: the wallet process says "not configured"
+        let bare = Facts { transport: Part::default(), onion: Part::default(), ..on.clone() };
+        let no_tor = Facts { tor_off: true, ..bare.clone() };
+        let ((messages, _), (transactions, well)) = tor_lines(&no_tor, false);
+        assert!(messages.contains("do not work without Tor"), "{messages}");
+        assert!(transactions.contains("switched off") && transactions.contains("the node sees your address") && !well, "{transactions}");
+        assert!(address_line(&no_tor).0.contains("does not work without Tor"));
+        assert_eq!(tor_tones(&no_tor), (0, 2, 0));
+        // the consent to the direct way does not soften it
+        assert_eq!(tor_lines(&no_tor, true).1 .0, transactions);
+        let no_nostr = Facts { nostr_off: true, transport: Part::default(), ..on.clone() };
+        let ((messages, _), (transactions, well)) = tor_lines(&no_nostr, false);
+        assert!(messages.contains("Nostr") && messages.contains("switched off"), "{messages}");
+        assert!(transactions.contains("never directly") && well, "{transactions}");
+        assert_eq!(tor_tones(&no_nostr), (0, 1, 1));
+        // both off: Nostr is said as switched off, not as waiting for Tor
+        let both = Facts { nostr_off: true, ..no_tor };
+        assert!(tor_lines(&both, false).0 .0.contains("switched off"));
     }
 }

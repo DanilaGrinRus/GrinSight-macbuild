@@ -189,6 +189,7 @@ impl World {
             peers: vec![self.node.addr.to_string()],
             start_timeout_secs: 30,
             direct_post: false,
+            tor_off: false,
             tor_bridges: String::new(),
         };
         PipeChain::spawn(std::path::Path::new(FLY), &config, Duration::from_secs(10)).unwrap()
