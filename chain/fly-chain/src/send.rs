@@ -359,7 +359,7 @@ mod bridge_tests {
         for &chosen in cases {
             let dir = std::env::temp_dir().join(format!("fly-chain-send-bridges-{}-{}", std::process::id(), chosen.len()));
             assert!(std::fs::create_dir_all(&dir).is_ok());
-            let mut dial = Dial::of(dir.clone(), chosen.to_string());
+            let mut dial = Dial::of(dir.clone(), chosen.to_string(), false);
             let began = Instant::now();
             let got = dial.open("example.com", 80);
             assert_eq!(got, Err("the Tor bridges cannot be used".to_string()), "{chosen}");
@@ -368,5 +368,12 @@ mod bridge_tests {
             assert!(!dir.join(fly_chain_tor::DIR).join("cache").join("dir.sqlite3").exists());
             assert!(matches!(dial, Dial::Tor { tor: None, .. }));
         }
+        // K189: switched off by the owner, Tor is not started either, whatever the bridges
+        let dir = std::env::temp_dir().join(format!("fly-chain-send-off-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let mut off = Dial::of(dir.clone(), obfs4.to_string(), true);
+        assert_eq!(off.open("example.com", 80), Err(TOR_DOWN.to_string()));
+        assert!(matches!(off, Dial::Off));
+        assert!(!dir.join(fly_chain_tor::DIR).exists());
     }
 }
