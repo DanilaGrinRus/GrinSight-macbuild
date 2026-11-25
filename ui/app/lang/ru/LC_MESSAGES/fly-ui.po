@@ -764,3 +764,21 @@ msgstr "подтверждений"
 
 msgid "A payment gets its first confirmation with the block it is in, and one more with every block after it. Here you choose how many make an incoming payment “received”: one at least. It is a word about the status only — it does not change what can be spent."
 msgstr "Первое подтверждение платёж получает с блоком, в который попал, и ещё по одному — с каждым следующим блоком. Здесь вы выбираете, сколько их нужно, чтобы входящий платёж считался «полученным»: не меньше одного. Это только слово о статусе — на то, что можно тратить, оно не влияет."
+
+msgid "Wait for Tor: send through Tor again"
+msgstr "Ждать Tor: отправить через Tor ещё раз"
+
+msgid "Send this payment directly"
+msgstr "Отправить этот платёж напрямую"
+
+msgid "Send this one payment without Tor? The node that takes it sees the address of your device. Other payments still go through Tor."
+msgstr "Отправить этот один платёж без Tor? Нода, которая его примет, увидит адрес вашего устройства. Остальные платежи по-прежнему идут через Tor."
+
+msgid "Switch Tor off for all payments"
+msgstr "Выключить Tor для всех платежей"
+
+msgid "Switching Tor off locks the wallet and asks for the password again; after that payments go directly until you switch Tor back on."
+msgstr "Выключение Tor закрывает кошелёк и снова спрашивает пароль; после этого платежи идут напрямую, пока вы не включите Tor обратно."
+
+msgid "Send it directly"
+msgstr "Отправить напрямую"

@@ -74,7 +74,7 @@ Seed, ключи, контексты подписи, ключ журнала, к
 | `paycore.delivery.ack` | `id` | — : входящее сообщение больше не нужно |
 | `paycore.send.review` | `op` | Сумма, комиссия и ключ получателя из своей подготовленной операции. При отсутствии адреса в S1 возвращается `null`. |
 | `paycore.send.result` | `op` | как у `finalize`, без подписи |
-| `paycore.send.broadcast` | `op` | `outcome`: `accepted` / `rejected` / `unknown` |
+| `paycore.send.broadcast` | `op`; необязательно `direct` (`true`/`false`) | `outcome`: `accepted` / `rejected` / `unknown`. С `direct: true` те же сохранённые байты передаются слою цепи с согласием владельца: если Tor этот платёж не отправит, он уйдёт напрямую — только он (K192). Ничего не подписывается заново |
 | `paycore.receive.draft` | `slate` (S1) | `slate` (S2) |
 | `paycore.receive.auto` | `slate`, `min_amount?` | `slate` (S2) |
 | `paycore.receive.set_auto` | `on` | `auto_receive_since` |

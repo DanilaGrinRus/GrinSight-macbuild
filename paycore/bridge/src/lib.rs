@@ -1041,8 +1041,14 @@ impl<D: Dir, G: Guard, K: Keychain> Bridge<D, G, K> {
                 if fin.tx.is_empty() {
                     return Err(CoreError::Refused("the payee broadcasts a paid invoice").into());
                 }
-                // the same stored bytes every time; nothing is signed here
-                let outcome = self.ports.broadcaster.post_tx(&fin.tx);
+                // the same stored bytes every time; nothing is signed here.
+                // `direct`: the owner agrees that this one payment may go out
+                // from this computer's address if Tor fails to send it (K192)
+                let outcome = if p.flag("direct")? {
+                    self.ports.broadcaster.post_tx_direct(&fin.tx)
+                } else {
+                    self.ports.broadcaster.post_tx(&fin.tx)
+                };
                 self.core.send_broadcast_result(&op, outcome)?;
                 self.posted.insert(op, (Instant::now(), outcome));
                 Ok(json!({ "outcome": outcome_name(outcome) }))

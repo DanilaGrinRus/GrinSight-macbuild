@@ -204,6 +204,9 @@ enum Wait {
     Locked(String),
     /// An incoming payment through the transport.
     Incoming(Incoming),
+    /// A signed payment the network check could not send: Tor did not
+    /// come up. The owner chooses what to do (O45, K192).
+    Unsent(String),
 }
 
 /// One outgoing operation, as the wallet's history gives it.
@@ -286,6 +289,17 @@ fn wait_of(row: &SendRow) -> Option<Wait> {
     } else {
         Wait::Reply(row.op.clone())
     })
+}
+
+/// What the wallet is asked to send a signed payment to the network again:
+/// plainly, or with the owner's agreement to the direct way for this one
+/// payment (K192). The agreement is said only when it was given.
+fn resend_params(op: &str, direct: bool) -> Value {
+    if direct {
+        json!({ "op": op, "direct": true })
+    } else {
+        json!({ "op": op })
+    }
 }
 
 /// What the wallet is asked to let a payment go: an ordinary cancel, or -
@@ -1021,6 +1035,7 @@ fn apply(app: &App, view: View) {
         let mut ops = Vec::new();
         let mut refs: Vec<OpRef> = Vec::new();
         let mut waits = Vec::new();
+        let unsent = !view.sync.tor_off && crate::sync::not_sent(&view.sync).is_some();
         for row in &view.sends {
             let (sub, tone) = send_state(&row.state, row.invoice, row.locked);
             // in a block: how deep it lies by now (K190)
@@ -1044,6 +1059,10 @@ fn apply(app: &App, view: View) {
                 OpRef::None
             });
             waits.extend(wait_of(row));
+            // signed, and the network check says it could not send: the owner is asked
+            if unsent && row.state == "finalized" && !row.invoice {
+                waits.push(Wait::Unsent(row.op.clone()));
+            }
         }
         f.locked_amounts = view.sends.iter().filter(|row| row.locked).map(|row| (row.op.clone(), row.amount)).collect();
         for row in &view.incoming {
@@ -1098,6 +1117,10 @@ fn apply(app: &App, view: View) {
                 Wait::Locked(op) => {
                     let value = view.sends.iter().find(|s| &s.op == op).map_or(0, |s| s.amount);
                     Waiting { who: tr("Payment", "Платёж").into(), what: fill(tr("of {} GRIN was prepared before the wallet was restored from an older copy — it cannot be signed, the money is reserved", "{} GRIN подготовлен до восстановления кошелька из старой копии — подписать его нельзя, деньги в резерве"), &[&amount(value)]).into(), action: tr("What to do", "Что делать").into(), second: "".into() }
+                }
+                Wait::Unsent(op) => {
+                    let value = view.sends.iter().find(|s| &s.op == op).map_or(0, |s| s.amount);
+                    Waiting { who: tr("Payment", "Платёж").into(), what: fill(tr("of {} GRIN is signed, but Tor did not come up and it has not gone to the network — choose what to do", "{} GRIN подписан, но Tor не поднялся и в сеть он не ушёл — выберите, что делать"), &[&amount(value)]).into(), action: tr("What to do", "Что делать").into(), second: "".into() }
                 }
                 // through Tor nobody vouches for the sender, and their wallet
                 // waits for the answer in an open connection: said in the row
@@ -1482,6 +1505,7 @@ fn show_out(app: &App, title: &str, note: &str, out: &str, wants_reply: bool) {
     app.set_out_wants_reply(wants_reply);
     app.set_out_can_tor(false);
     app.set_out_can_resend(false);
+    app.set_out_can_direct(false);
     app.set_out_resend_note(SharedString::new());
     app.set_out_waiting(false);
     with(|f| f.tor_wait = None);
@@ -1831,6 +1855,7 @@ fn wire_sheets(app: &App) {
         app.set_wait_note(SharedString::new());
         match (wait, yes) {
             (Wait::Sign(op), _) => open_sign(&app, SendFlow { op, held: true, s2: None, slate_id: None }),
+            (Wait::Unsent(op), _) => show_signed(&app, op, true),
             (Wait::Reply(op), true) => reopen_by_hand(&app, op),
             (Wait::Reply(op), false) | (Wait::Sent(op), _) => cancel_op(&app, op, false, true),
             (Wait::Locked(op), _) => {
@@ -1926,8 +1951,8 @@ fn reopen_by_hand(app: &App, op: String) {
 #[allow(non_snake_case)]
 fn WAITING_NOTE() -> &'static str {
     tr(
-        "Signed, not in a block yet. The wallet keeps sending it by itself. You can: send it to the network again now; if Tor is the trouble — try Tor bridges, allow sending directly, or switch Tor off (the node then sees your address); or pass this text to the recipient as proof that you signed. A signed payment cannot be cancelled.",
-        "Подписан, но в блок ещё не попал. Кошелёк сам отправляет его снова. Что можно сделать: отправить в сеть ещё раз сейчас; если мешает Tor — попробовать мосты Tor, разрешить отправку напрямую или выключить Tor (тогда нода увидит ваш адрес); либо передать этот текст получателю как подтверждение вашей подписи. Отменить подписанный платёж нельзя.",
+        "Signed, not in a block yet. The wallet keeps sending it through Tor by itself. If Tor does not come up, choose below: wait for Tor and try again; send this one payment directly — the node then sees the address of your device; or switch Tor off for everything, so that you are not asked again. This text can be passed to the recipient as proof that you signed. A signed payment cannot be cancelled.",
+        "Подписан, но в блок ещё не попал. Кошелёк сам отправляет его через Tor снова. Если Tor не поднимается, выберите ниже: ждать Tor и попробовать ещё раз; отправить этот один платёж напрямую — тогда нода увидит адрес вашего устройства; или выключить Tor для всех операций, чтобы не выбирать каждый раз. Этот текст можно передать получателю как подтверждение вашей подписи. Отменить подписанный платёж нельзя.",
     )
 }
 
@@ -1944,6 +1969,8 @@ fn show_signed(app: &App, op: String, waiting: bool) {
         show_out(app, tr("Signed payment", "Подписанный платёж"), note, &slate, false);
         with(|f| f.resend = waiting.then_some(op));
         app.set_out_can_resend(waiting);
+        // the direct way is a choice only while Tor is in use
+        app.set_out_can_direct(waiting && !crate::tor_off());
         app.set_out_resend_note(SharedString::new());
     });
 }
@@ -2115,15 +2142,25 @@ fn wire_more(app: &App) {
         }
     });
     let weak = app.as_weak();
-    app.on_out_resend(move || {
+    app.on_out_tor_off(move || {
+        let Some(app) = weak.upgrade() else { return };
+        // the same switch as on the main screen: the wallet locks, starts
+        // without Tor, and the payment goes directly once it is open again
+        app.set_sheet(0);
+        app.invoke_switch_tor(false);
+    });
+    let weak = app.as_weak();
+    app.on_out_resend(move |direct| {
         let Some(app) = weak.upgrade() else { return };
         let (Some(op), Some(client)) = (with(|f| f.resend.clone()), client()) else { return };
         app.set_out_resend_note(tr("Sending…", "Отправляю…").into());
-        // the same stored transaction; nothing is signed again
-        spawn(&app, move || client.call("paycore.send.broadcast", json!({ "op": op }), SIGN), |app, out| {
+        // the same stored transaction; nothing is signed again. `direct`:
+        // the owner's agreement to the direct way for this one payment (K192)
+        spawn(&app, move || client.call("paycore.send.broadcast", resend_params(&op, direct), SIGN), move |app, out| {
             let said = match out.as_ref().ok().and_then(|v| v.get("outcome")).and_then(Value::as_str) {
                 Some("accepted") => tr("The network took it. It will show as in a block once it is.", "Сеть приняла. Когда попадёт в блок, это будет видно в операциях."),
                 Some("rejected") => tr("The network refused it. Look at the payment's state in the payments.", "Сеть отказала. Посмотрите состояние платежа в операциях."),
+                Some(_) if direct => tr("Handed over with your agreement to send it directly. If Tor does not send it, it goes straight to the network.", "Передан с вашим согласием на прямую отправку. Если Tor его не отправит, он уйдёт в сеть напрямую."),
                 Some(_) => tr("Handed over; the answer is not known yet. The wallet keeps trying.", "Передан; ответ пока неизвестен. Кошелёк продолжает попытки."),
                 None => tr("Could not be sent now. The wallet keeps trying.", "Сейчас отправить не удалось. Кошелёк продолжает попытки."),
             };
@@ -3666,6 +3703,7 @@ mod snapshot_tests {
             Some(Wait::Sent(_)) => "sent",
             Some(Wait::Locked(_)) => "locked",
             Some(Wait::Incoming(_)) => "incoming",
+            Some(Wait::Unsent(_)) => "unsent",
         };
         assert_eq!(kind(&row("prepared", false, false, None)), "reply");
         assert_eq!(kind(&row("prepared", false, false, Some("bb"))), "sent");
@@ -3785,6 +3823,9 @@ mod payment_line_tests {
         assert_eq!(incoming_words(&row("preliminary", Some(100)), Some(102), 10, true), ("in a block · the wallet is catching up with the tip".into(), 0));
         assert_eq!(incoming_words(&row("not_confirmed", None), Some(102), 10, true), ("not in a block yet".into(), 2));
         assert_eq!(incoming_words(&row("confirmed", Some(100)), Some(111), 10, true).1, 1);
+        // K192: the agreement to the direct way is said only when given
+        assert_eq!(resend_params("ab", false), json!({ "op": "ab" }));
+        assert_eq!(resend_params("ab", true), json!({ "op": "ab", "direct": true }));
         let gone = IncomingRow { abandoned: true, ..row("confirmed", Some(100)) };
         assert_eq!(incoming_words(&gone, Some(111), 10, false), ("abandoned".into(), 0));
     }

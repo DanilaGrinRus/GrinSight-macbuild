@@ -26,6 +26,11 @@ impl Broadcaster for Net {
         self.posted.borrow_mut().push(tx.to_vec());
         *self.answer.borrow()
     }
+    // with the owner's agreement to the direct way: marked, for the test to tell
+    fn post_tx_direct(&mut self, tx: &[u8]) -> Broadcast {
+        self.posted.borrow_mut().push([b"direct:".as_slice(), tx].concat());
+        *self.answer.borrow()
+    }
 }
 struct Time(Option<u64>);
 impl Clock for Time {
@@ -270,11 +275,20 @@ fn payments_through_json_only() {
     let tx = unhex(fin["tx"].as_str().unwrap());
     assert_eq!(*a.posted.borrow(), vec![tx.clone(), tx.clone()]);
     assert_eq!(a.b.core().signatures_made(), 1);
+    // K192: the agreement to the direct way goes with this one payment and
+    // only when it is given; the same stored bytes, nothing signed again
+    assert_eq!(rpc(&mut a, "paycore.send.broadcast", json!({"op": p["op"], "direct": true})).unwrap()["outcome"], "accepted");
+    assert_eq!(a.posted.borrow().last(), Some(&[b"direct:".as_slice(), &tx].concat()));
+    assert_eq!(rpc(&mut a, "paycore.send.broadcast", json!({"op": p["op"], "direct": false})).unwrap()["outcome"], "accepted");
+    assert_eq!(a.posted.borrow().last(), Some(&tx));
+    assert_eq!(kind(&rpc(&mut a, "paycore.send.broadcast", json!({"op": p["op"], "direct": "yes"})).unwrap_err()), "invalid_params");
+    assert_eq!((a.posted.borrow().len(), a.b.core().signatures_made()), (4, 1));
+    a.posted.borrow_mut().truncate(2);
     let st = rpc(&mut a, "paycore.send.status", json!({"op": p["op"]})).unwrap();
     assert_eq!(st["state"], "finalized");
     assert_eq!(
         st["broadcasts"],
-        json!({"accepted": 1, "rejected": 0, "unknown": 1})
+        json!({"accepted": 3, "rejected": 0, "unknown": 1})
     );
 
     let incoming = rpc(&mut b, "paycore.history", json!({})).unwrap()["incoming"][0].clone();

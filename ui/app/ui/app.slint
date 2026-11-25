@@ -994,8 +994,10 @@ export component App inherits Window {
     in property <bool> addr-good;
     in property <bool> out-can-tor;
     in property <bool> out-can-resend;
+    in property <bool> out-can-direct;
     in property <string> out-resend-note;
-    callback out-resend();
+    callback out-resend(bool);
+    callback out-tor-off();
     // confirmations after which an incoming payment is called received (K190)
     in property <int> confirmations: 10;
     callback set-confirmations(int);
@@ -1167,8 +1169,10 @@ export component App inherits Window {
             wants-reply: root.out-wants-reply;
             can-tor: root.out-can-tor;
             can-resend: root.out-can-resend;
+            can-direct: root.out-can-direct;
             resend-note: root.out-resend-note;
-            resend => { root.out-resend(); }
+            resend(d) => { root.out-resend(d); }
+            tor-off => { root.out-tor-off(); }
             waiting: root.out-waiting;
             tor => { root.out-tor(); }
             busy: root.sheet-busy;

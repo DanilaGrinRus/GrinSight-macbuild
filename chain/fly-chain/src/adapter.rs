@@ -92,6 +92,9 @@ pub enum Event {
     Post {
         /// The transaction, as the wallet serialized it.
         tx: Vec<u8>,
+        /// The owner agreed that this one goes out from this computer's
+        /// address if Tor fails to send it (K192).
+        direct: bool,
         /// Where the answer goes.
         reply: SyncSender<fly_paycore_chain_port::Posted>,
     },

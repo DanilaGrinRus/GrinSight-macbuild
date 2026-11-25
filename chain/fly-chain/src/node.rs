@@ -707,7 +707,7 @@ impl Node {
                     .map_or(0, |d| d.as_secs());
                 let _ = reply.try_send(crate::point_from(&self.chain, made));
             }
-            Event::Post { tx, reply } => {
+            Event::Post { tx, direct, reply } => {
                 if self.follow.as_ref().is_some_and(|follow| !follow.on_chain(&self.chain)) {
                     let _ = reply.try_send(fly_paycore_chain_port::Posted::Unknown);
                     return;
@@ -724,7 +724,12 @@ impl Node {
                         });
                     }
                 }
-                self.carry_out(todo.into_iter().collect());
+                let mut todo: Vec<_> = todo.into_iter().collect();
+                if direct {
+                    let peers: Vec<SocketAddr> = self.links.iter().map(|l| l.addr).collect();
+                    todo.extend(self.outbox.agree_direct(&tx, Instant::now(), &peers).1);
+                }
+                self.carry_out(todo);
                 self.tell_watch();
                 let _ = reply.try_send(answer);
             }

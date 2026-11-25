@@ -233,6 +233,13 @@ pub trait ChainFeed {
     fn next(&mut self, at: Option<Tip>) -> Result<Step, Unknown>;
     /// Hand a finished transaction to the network.
     fn post(&mut self, tx: &[u8]) -> Posted;
+    /// The same, with the owner's agreement that this one transaction may
+    /// go out from this computer's address if it cannot be sent privately
+    /// (K192). A layer that knows no such difference hands it over as
+    /// always - never less privately than `post`.
+    fn post_direct(&mut self, tx: &[u8]) -> Posted {
+        self.post(tx)
+    }
     /// Why the layer is not getting on, in words for the user; `None` when
     /// nothing is known to be wrong. A description to show, never a fact.
     fn problem(&mut self) -> Option<String> {

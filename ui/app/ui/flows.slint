@@ -572,8 +572,12 @@ export component SlateSheet inherits Sheet {
     callback tor();
     // a signed payment that waits for a block can be sent to the network again (O43)
     in property <bool> can-resend;
+    // sending this one payment directly is a choice while Tor is in use (K192)
+    in property <bool> can-direct;
     in property <string> resend-note;
-    callback resend();
+    callback resend(bool);
+    callback tor-off();
+    property <bool> direct-asked: false;
     property <string> back-text;
     if root.waiting: Rectangle {
         border-radius: 10px;
@@ -589,7 +593,25 @@ export component SlateSheet inherits Sheet {
     Muted { text: root.note; font-size: 14px; }
     TextBox { label: @tr("Pass on this text"); read-only: true; with-files: true; with-qr: true; text: root.out; }
     if root.can-tor: Btn { text: root.busy ? @tr("Sending…") : @tr("Send over Tor to the address"); height: 44px; clicked => { if (!root.busy) { root.tor(); } } }
-    if root.can-resend: Btn { text: @tr("Send to the network again"); height: 44px; clicked => { root.resend(); } }
+    if root.can-resend: Btn { text: root.can-direct ? @tr("Wait for Tor: send through Tor again") : @tr("Send to the network again"); height: 44px; clicked => { root.direct-asked = false; root.resend(false); } }
+    if root.can-resend && root.can-direct && !root.direct-asked: Btn { text: @tr("Send this payment directly"); height: 44px; clicked => { root.direct-asked = true; } }
+    if root.can-resend && root.can-direct && root.direct-asked: Rectangle {
+        background: Theme.bg;
+        border-radius: 10px;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            Text { text: @tr("Send this one payment without Tor? The node that takes it sees the address of your device. Other payments still go through Tor."); color: Theme.warn; font-size: 12px; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Btn { text: @tr("Send it directly"); primary: true; font-size: 12px; min-height: 30px; clicked => { root.direct-asked = false; root.resend(true); } }
+                Btn { text: @tr("Cancel"); font-size: 12px; min-height: 30px; clicked => { root.direct-asked = false; } }
+            }
+        }
+    }
+    if root.can-resend && root.can-direct: Btn { text: @tr("Switch Tor off for all payments"); height: 44px; clicked => { root.tor-off(); } }
+    if root.can-resend && root.can-direct: Muted { text: @tr("Switching Tor off locks the wallet and asks for the password again; after that payments go directly until you switch Tor back on."); font-size: 12px; wrap: word-wrap; }
     if root.can-resend && root.resend-note != "": Muted { text: root.resend-note; font-size: 12px; wrap: word-wrap; }
     if root.wants-reply: TextBox { with-files: true; label: @tr("The recipient's reply"); hint: @tr("paste the BEGINSLATEPACK… ENDSLATEPACK. text here"); text <=> root.back-text; box-height: 110px; }
     if root.error != "": Text { text: root.error; color: Theme.warn; font-size: 14px; wrap: word-wrap; }

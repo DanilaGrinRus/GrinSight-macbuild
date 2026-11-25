@@ -5,7 +5,7 @@ use fly_paycore_pipe_link::Cut;
 /// Largest frame in either direction: room for the largest block.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Version of this protocol; the two sides must agree exactly.
-pub const VERSION: u8 = 9;
+pub const VERSION: u8 = 10;
 
 // requests
 pub(crate) const STATUS: u8 = 0x01;
@@ -15,6 +15,7 @@ pub(crate) const PROBLEM: u8 = 0x04;
 pub(crate) const OLD: u8 = 0x05;
 pub(crate) const OLD_SINCE: u8 = 0x06;
 pub(crate) const POINT: u8 = 0x07;
+pub(crate) const POST_DIRECT: u8 = 0x08;
 // answers
 pub(crate) const STATUS_IS: u8 = 0x81;
 pub(crate) const NOTHING: u8 = 0x82;

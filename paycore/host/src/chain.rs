@@ -296,6 +296,12 @@ impl ChainFeed for HostChain {
             None => Posted::Unknown,
         }
     }
+    fn post_direct(&mut self, tx: &[u8]) -> Posted {
+        match self.live() {
+            Some(chain) => chain.post_direct(tx),
+            None => Posted::Unknown,
+        }
+    }
     fn problem(&mut self) -> Option<String> {
         self.live()?.problem()
     }
@@ -346,6 +352,12 @@ impl ChainFeed for Link {
             Err(_) => Posted::Unknown,
         }
     }
+    fn post_direct(&mut self, tx: &[u8]) -> Posted {
+        match self.0.try_borrow_mut() {
+            Ok(mut chain) => chain.post_direct(tx),
+            Err(_) => Posted::Unknown,
+        }
+    }
     fn problem(&mut self) -> Option<String> {
         self.0.try_borrow_mut().ok()?.problem()
     }
@@ -366,6 +378,13 @@ impl ChainFeed for Link {
 impl Broadcaster for Link {
     fn post_tx(&mut self, tx: &[u8]) -> Broadcast {
         match self.post(tx) {
+            Posted::Accepted => Broadcast::Accepted,
+            Posted::Rejected => Broadcast::Rejected,
+            Posted::Unknown => Broadcast::Unknown,
+        }
+    }
+    fn post_tx_direct(&mut self, tx: &[u8]) -> Broadcast {
+        match self.post_direct(tx) {
             Posted::Accepted => Broadcast::Accepted,
             Posted::Rejected => Broadcast::Rejected,
             Posted::Unknown => Broadcast::Unknown,
@@ -451,6 +470,7 @@ mod tests {
         assert!(matches!(link.next(Some(at)), Err(Unknown)));
         assert!(matches!(link.post(b"tx"), Posted::Unknown));
         assert!(matches!(link.post_tx(b"tx"), Broadcast::Unknown));
+        assert!(matches!(link.post_tx_direct(b"tx"), Broadcast::Unknown));
         assert!(link.problem().is_none());
         assert!(matches!(link.old_outputs(0), Err(Unknown)), "no chain process, no \"there are none\"");
         assert!(matches!(link.chain_state(), ChainState::Unknown));
@@ -474,6 +494,9 @@ mod tests {
         }
         fn post(&mut self, _: &[u8]) -> Posted {
             Posted::Rejected
+        }
+        fn post_direct(&mut self, _: &[u8]) -> Posted {
+            Posted::Accepted
         }
     }
 
@@ -536,6 +559,9 @@ mod tests {
         assert!(matches!(got, Ok(Step::Nothing)), "{got:?}");
         // the layer's own answer, not a cautious one made up for it
         assert!(matches!(link.post_tx(b"tx"), Broadcast::Rejected));
+        // K192: the agreement to the direct way reaches the layer as such
+        assert!(matches!(link.post_tx_direct(b"tx"), Broadcast::Accepted));
+        assert!(matches!(link.post_tx(b"tx"), Broadcast::Rejected), "the agreement was for that one");
         drop(link);
         assert!(until(|| ENDED.load(std::sync::atomic::Ordering::SeqCst) > before), "the layer goes on after the wallet let go of it");
         assert_eq!(seen(&report).phase, Phase::None);

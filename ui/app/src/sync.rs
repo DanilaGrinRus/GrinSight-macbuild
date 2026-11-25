@@ -422,7 +422,7 @@ const NOT_SENT: &str = "a transaction is not sent: ";
 
 /// The chain process's words about a transaction it could not send, if it
 /// says so now.
-fn not_sent(f: &Facts) -> Option<String> {
+pub(crate) fn not_sent(f: &Facts) -> Option<String> {
     let said = f.chain.problem.strip_prefix(NOT_SENT)?;
     let end = said.find("; headers verified").unwrap_or(said.len());
     Some(said.get(..end).unwrap_or(said).to_string())

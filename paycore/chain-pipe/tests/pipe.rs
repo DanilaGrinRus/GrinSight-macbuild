@@ -95,6 +95,10 @@ impl ChainFeed for Script {
         self.asked.lock().unwrap().push(format!("post {} {}", tx.len(), tx[0]));
         self.posts.remove(0)
     }
+    fn post_direct(&mut self, tx: &[u8]) -> Posted {
+        self.asked.lock().unwrap().push(format!("post-direct {} {}", tx.len(), tx[0]));
+        self.posts.remove(0)
+    }
     fn problem(&mut self) -> Option<String> {
         if self.problems.is_empty() {
             return None;
@@ -499,6 +503,62 @@ fn old_outputs_cross_and_come_back() {
     assert_eq!(*asked.lock().unwrap(), ["old 0", "old 7", "old 8", "old 4611", "old 9"]);
 }
 
+/// K192: the owner's agreement to the direct way for one transaction
+/// crosses the pipe with that transaction and with no other; the answer
+/// comes back as for any transaction; a layer that knows no such
+/// difference posts it as always; silence is "unknown".
+#[test]
+fn the_agreement_to_the_direct_way_crosses_with_its_transaction() {
+    let e = ends();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let asked2 = asked.clone();
+    let (mut sr, mut sw) = (e.server_reads, e.server_writes);
+    let server = std::thread::spawn(move || {
+        serve(&mut sr, &mut sw, move |_c: Config| {
+            Ok(Script {
+                asked: asked2,
+                posts: vec![Posted::Unknown, Posted::Accepted, Posted::Rejected, Posted::Unknown],
+                ..Script::default()
+            })
+        })
+    });
+    let mut c = PipeChain::connect(e.client_reads, e.client_writes, &config(), Duration::from_secs(5)).unwrap();
+    assert_eq!(c.post(&[7, 1]), Posted::Unknown);
+    assert_eq!(c.post_direct(&[7, 1]), Posted::Accepted);
+    assert_eq!(c.post_direct(&[8, 1, 2]), Posted::Rejected);
+    assert_eq!(c.post(&[8, 1, 2]), Posted::Unknown);
+    // nothing is sent for what cannot be a transaction
+    assert_eq!(c.post_direct(&[]), Posted::Unknown);
+    assert!(c.alive());
+    drop(c);
+    server.join().unwrap().unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["post 2 7", "post-direct 2 7", "post-direct 3 8", "post 3 8"]);
+
+    // a layer that knows no such difference: the transaction is posted as always
+    struct Plain(Arc<Mutex<Vec<u8>>>);
+    impl ChainFeed for Plain {
+        fn status(&mut self) -> Option<Status> {
+            None
+        }
+        fn next(&mut self, _at: Option<Tip>) -> Result<Step, Unknown> {
+            Err(Unknown)
+        }
+        fn post(&mut self, tx: &[u8]) -> Posted {
+            self.0.lock().unwrap().extend_from_slice(tx);
+            Posted::Accepted
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    assert_eq!(Plain(seen.clone()).post_direct(&[5, 6]), Posted::Accepted);
+    assert_eq!(*seen.lock().unwrap(), [5, 6]);
+    // silence, and an answer to another question
+    let mut c = raw_peer(vec![], true);
+    assert_eq!(c.post_direct(&[1]), Posted::Unknown);
+    let mut c = raw_peer(vec![frame(0x88, &[])], false);
+    assert_eq!(c.post_direct(&[1]), Posted::Unknown);
+    assert!(!c.alive());
+}
+
 /// K188: a starting point the chain layer made crosses the pipe as it is;
 /// the reason there is none crosses as plain text; a record that cannot
 /// be one - empty, or longer than a record may be - is never handed on,
@@ -827,6 +887,7 @@ fn the_server_stops_on_requests_it_does_not_understand() {
         ("a position with a tail", frame(0x02, &[0, 1])),
         ("no position at all", frame(0x02, &[])),
         ("an empty transaction", frame(0x03, &[])),
+        ("an empty transaction with the agreement", frame(0x08, &[])),
         ("a piece without a number", frame(0x05, &[])),
         ("a piece number cut short", frame(0x05, &[1; 7])),
         ("a piece number with a tail", frame(0x05, &[0; 9])),
