@@ -783,6 +783,16 @@ mod snapshot {
             draw(&window, &dir.join("main-details.bmp"))?;
             app.set_sync_details(false);
             app.set_point_note(SharedString::new());
+            // with Tor switched off by the owner (O42): the main screen and the options
+            let off = sync::Facts { tor_off: true, transport: sync::Part::default(), onion: sync::Part::default(), ..sample_facts() };
+            show_sync(&app, &off, &sample_journal());
+            for (page, what) in [(1, "main-tor-off"), (0, "login-tor-off")] {
+                app.set_page(page);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                slint::platform::update_timers_and_animations();
+                draw(&window, &dir.join(format!("{what}.bmp")))?;
+            }
+            show_sync(&app, &sample_facts(), &sample_journal());
         }
         for (theme, name) in themes {
             app.global::<Theme>().set_name(theme);

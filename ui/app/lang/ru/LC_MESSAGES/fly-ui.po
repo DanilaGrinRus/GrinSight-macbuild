@@ -749,3 +749,6 @@ msgstr "Включить"
 
 msgid "Cancel"
 msgstr "Отмена"
+
+msgid "Tor is switched off: every payment is a text you pass on yourself."
+msgstr "Tor выключен: каждый платёж — текст, который вы передаёте сами."
