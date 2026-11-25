@@ -34,7 +34,7 @@ pub mod wire;
 
 pub use wire::{Config, MAX_FRAME, VERSION};
 
-use fly_paycore_chain_port::{plain_problem, ChainFeed, OldOutputs, Posted, Status, Step, Tip, Unknown, MAX_TX_LEN};
+use fly_paycore_chain_port::{plain_problem, ChainFeed, OldOutputs, Posted, Status, Step, Tip, Unknown, MAX_POINT_LEN, MAX_TX_LEN};
 use fly_paycore_pipe_link::{read_frame, read_hello, write_failed, write_frame, write_ready, Cut, Link};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -217,7 +217,27 @@ impl ChainFeed for PipeChain {
         let answer = self.ask(wire::OLD_SINCE, &wire::encode_old_since(piece, since));
         self.old_answer(answer, piece, true)
     }
+
+    fn point(&mut self) -> Result<Vec<u8>, String> {
+        let silent = || NO_POINT_ANSWER.to_string();
+        match self.ask(wire::POINT, &[]) {
+            Some((wire::POINT_IS, body)) if !body.is_empty() && body.len() <= MAX_POINT_LEN => Ok(body),
+            // whatever the other side wrote, only plain text is handed on
+            Some((wire::TEXT, body)) => match std::str::from_utf8(&body) {
+                Ok(text) if !text.is_empty() => Err(plain_problem(text)),
+                _ => self.confused(Err(silent())),
+            },
+            Some(_) => self.confused(Err(silent())),
+            None => Err(silent()),
+        }
+    }
 }
+
+/// Said when the chain process gave no answer about a starting point.
+pub const NO_POINT_ANSWER: &str = "the chain process did not answer";
+/// Said by the chain process when its layer made a record that cannot be
+/// handed over.
+pub const POINT_UNFIT: &str = "the starting point made cannot be handed over";
 
 impl PipeChain {
     /// The answer to a request for a piece of the old outputs.
@@ -304,6 +324,24 @@ where
                 match feed.old_outputs_since(piece, since).ok().and_then(|old| wire::encode_old(&old, piece, true)) {
                     Some(bytes) => write_frame(writer, wire::OLD_ARE, &bytes, MAX_FRAME)?,
                     None => write_frame(writer, wire::UNKNOWN, &[], MAX_FRAME)?,
+                }
+            }
+            wire::POINT if body.is_empty() => {
+                // a record or the reason there is none: never an empty answer
+                let answer = feed.point().and_then(|record| {
+                    if record.is_empty() || record.len() > MAX_POINT_LEN {
+                        Err(POINT_UNFIT.to_string())
+                    } else {
+                        Ok(record)
+                    }
+                });
+                match answer {
+                    Ok(record) => write_frame(writer, wire::POINT_IS, &record, MAX_FRAME)?,
+                    Err(why) => {
+                        let text = plain_problem(&why);
+                        let text = if text.is_empty() { POINT_UNFIT } else { text.as_str() };
+                        write_frame(writer, wire::TEXT, text.as_bytes(), MAX_FRAME)?;
+                    }
                 }
             }
             _ => return Err(bad()),

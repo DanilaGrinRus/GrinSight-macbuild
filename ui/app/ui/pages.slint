@@ -64,7 +64,7 @@ export component ChatPage inherits Rectangle {
                     padding: 12px;
                     spacing: 8px;
                     alignment: end;
-                    if root.lines.length == 0: Muted { text: @tr("No messages yet. Messages travel over Tor and wait at a relay until the contact comes online."); horizontal-alignment: center; }
+                    if root.lines.length == 0: Muted { text: @tr("No messages yet. Messages travel over Tor and wait on a delivery server until the contact comes online."); horizontal-alignment: center; }
                     for l in root.lines: HorizontalLayout {
                         alignment: l.mine ? end : start;
                         Rectangle {
@@ -190,6 +190,13 @@ export component SecuritySheet inherits Sheet {
     in property <string> done-note;
     callback change(string, string, string);
     callback words(string);
+    // deleting the wallet: the two places asked for, and the request (К187, О37)
+    in property <int> place-a;
+    in property <int> place-b;
+    callback delete(string, string, string);
+    property <string> del-pw;
+    property <string> word-a;
+    property <string> word-b;
     property <string> old;
     property <string> new1;
     property <string> new2;
@@ -199,6 +206,7 @@ export component SecuritySheet inherits Sheet {
     Field { label: @tr("Current password"); secret: true; text <=> root.old; }
     Field { label: @tr("New password"); secret: true; text <=> root.new1; }
     Field { label: @tr("Once more"); secret: true; text <=> root.new2; }
+    Muted { text: @tr("Any characters will do: letters of any language, digits, signs and spaces. Capital and small letters differ."); font-size: 12px; wrap: word-wrap; }
     PasswordAdvice { password: root.new1; }
     Btn {
         text: root.busy ? "…" : @tr("Change the password");
@@ -223,6 +231,24 @@ export component SecuritySheet inherits Sheet {
             if (!root.busy) {
                 root.words(root.pw);
                 root.pw = "";
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.line; }
+    Heading { text: @tr("Delete the wallet"); }
+    Text { text: @tr("The wallet and everything it keeps are removed from this computer. After that only your 24 words bring the money back. To show that you have them, type the two words with these numbers."); color: Theme.warn; font-size: 13px; wrap: word-wrap; }
+    Field { label: @tr("Word number ") + root.place-a; text <=> root.word-a; }
+    Field { label: @tr("Word number ") + root.place-b; text <=> root.word-b; }
+    Field { label: @tr("Password"); secret: true; text <=> root.del-pw; }
+    Btn {
+        text: root.busy ? "…" : @tr("Delete the wallet for good");
+        height: 46px;
+        clicked => {
+            if (!root.busy) {
+                root.delete(root.del-pw, root.word-a, root.word-b);
+                root.del-pw = "";
+                root.word-a = "";
+                root.word-b = "";
             }
         }
     }
@@ -259,7 +285,7 @@ export component OwnSheet inherits Sheet {
     title: @tr("Own nodes and own point");
     Muted { text: @tr("Your own public nodes: one https:// address a line, up to 4. They are asked like the listed ones and get your transactions first, but they never count as an independent voice."); }
     TextBox { label: @tr("Own nodes"); hint: "https://node.example.org:3413"; text <=> root.nodes; box-height: 96px; }
-    Muted { text: @tr("Own starting point: paste the whole own-point.json that fly-chain point --kind own made. Leave empty for the built-in point."); }
+    Muted { text: @tr("Own starting point: an open wallet makes it under Connection → Details. A point made on another computer of yours can be pasted here whole. Leave empty for the built-in point."); }
     TextBox { label: @tr("Own point"); hint: "{ … }"; text <=> root.point; box-height: 110px; }
     if root.error != "": Text { text: root.error; color: Theme.warn; font-size: 14px; wrap: word-wrap; }
     if root.done-note != "": Text { text: root.done-note; color: Theme.accent; font-size: 14px; wrap: word-wrap; }

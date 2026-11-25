@@ -453,6 +453,7 @@ fn say(err: &CallError) -> String {
     match err {
         CallError::Rpc { name, message, .. } => match name.as_str() {
             "wrong_password" => tr("Wrong password", "Пароль не подошёл").into(),
+            "wrong_words" => tr("The words do not match this wallet's. Nothing was deleted.", "Слова не совпали со словами этого кошелька. Ничего не удалено.").into(),
             "no_profile" => tr("There is no wallet in this folder", "В этом каталоге нет кошелька").into(),
             "profile_exists" => tr("There is a wallet here already — a new one is not made over it", "Здесь уже есть кошелёк — поверх него новый не создаётся").into(),
             "already_unlocked" => tr("The wallet is already open", "Кошелёк уже открыт").into(),
@@ -471,10 +472,39 @@ fn say(err: &CallError) -> String {
             "unknown_outcome" => tr("The signature may have happened, there is no result. This payment is not signed again — follow it in the payments", "Подпись могла состояться, результата нет. Повторно этот платёж не подписывается — следите за ним в операциях").into(),
             "no_mailbox" => tr("Delivery over Tor is not set up — send by hand", "Доставка через Tor не настроена — отправьте вручную").into(),
             "no_chain" => tr("No connection to the chain", "Нет связи с цепью").into(),
+            "no_point" => no_point(message).into(),
             _ => tr("The wallet refused", "Кошелёк отказал").into(),
         },
         CallError::Timeout => tr("The wallet did not answer in time", "Кошелёк не ответил вовремя").into(),
-        CallError::Gone => tr("The wallet process is not running", "Процесс кошелька не работает").into(),
+        CallError::Gone => tr("The wallet is not running", "Кошелёк не работает").into(),
+    }
+}
+
+/// Why no starting point was made (K188, O38). The reason is the chain
+/// program's own; it is matched here and never shown as it came.
+fn no_point(reason: &str) -> &'static str {
+    if reason.contains("only when the tip is confirmed") {
+        tr(
+            "A point can be made once the wallet stands at the confirmed tip. Wait until synchronisation is over. Nothing was changed.",
+            "Точку можно сделать, когда кошелёк стоит у подтверждённой вершины. Дождитесь конца синхронизации. Ничего не изменено.",
+        )
+    } else if reason.contains("provisional") {
+        tr(
+            "No point can be made now: the tip is confirmed only with a caveat. Try later. Nothing was changed.",
+            "Сейчас точку сделать нельзя: вершина подтверждена с оговоркой. Попробуйте позже. Ничего не изменено.",
+        )
+    } else if reason.contains("no new starting point can be made yet") {
+        tr(
+            "A new point would be too close to the one the wallet started from. Try again in about half a day. Nothing was changed.",
+            "Новая точка оказалась бы слишком близко к той, с которой кошелёк начал. Попробуйте примерно через полдня. Ничего не изменено.",
+        )
+    } else if reason.contains("busy") || reason.contains("did not answer") || reason.contains("not running") {
+        tr(
+            "The network check is busy. Try again in a minute. Nothing was changed.",
+            "Проверка сети занята. Попробуйте ещё раз через минуту. Ничего не изменено.",
+        )
+    } else {
+        tr("The point could not be made. Nothing was changed.", "Точку сделать не удалось. Ничего не изменено.")
     }
 }
 
@@ -484,8 +514,8 @@ fn say(err: &CallError) -> String {
 fn refused(reason: &str) -> &'static str {
     match reason {
         "the search for old outputs is not over" => tr(
-            "The wallet is still searching the chain for your old money (see Synchronisation → Search for old outputs). Sending opens when the search is over: until then the balance is not final.",
-            "Кошелёк ещё ищет в цепи ваши давние деньги (см. «Синхронизация» → «Поиск давних выходов»). Отправка откроется, когда поиск закончится: до тех пор баланс не окончательный.",
+            "The wallet is still searching the chain for your old money (see Connection → Search for old money). Sending opens when the search is over: until then the balance is not final.",
+            "Кошелёк ещё ищет в цепи ваши давние деньги (см. «Связь» → «Поиск давних денег»). Отправка откроется, когда поиск закончится: до тех пор баланс не окончательный.",
         ),
         "chain state unknown" => tr(
             "The wallet has not taken its first block yet. Wait until the main screen says “Verified”.",
@@ -795,21 +825,21 @@ pub(crate) fn chain_chip(chain: Option<(&str, Option<u64>, Option<u64>)>, config
         Some(("at_tip", tip, _)) if searching => (
             tr("SEARCHING", "ИДЁТ ПОИСК"),
             false,
-            fill(tr("the chain is checked to block {} · your old outputs are still being looked for: the amount can grow, sending opens when the search ends", "цепь проверена до блока {} · ваши давние выходы ещё ищутся: сумма может вырасти, отправка откроется, когда поиск закончится"), &[&block(tip)]),
+            fill(tr("the chain is checked to block {} · your old money is still being looked for: the amount can grow, sending opens when the search ends", "цепь проверена до блока {} · ваши давние деньги ещё ищутся: сумма может вырасти, отправка откроется, когда поиск закончится"), &[&block(tip)]),
         ),
         Some(("at_tip", tip, _)) => (tr("VERIFIED", "ПРОВЕРЕНО"), true, fill(tr("the wallet is at tip {} · chosen by public nodes of different operators", "кошелёк на вершине {} · её выбрали публичные ноды разных операторов"), &[&block(tip)])),
         // behind, and the tip to catch up with is not chosen yet
         Some(("behind", tip, None)) => (
             tr("CATCHING UP", "ДОГОНЯЕТ"),
             false,
-            fill(tr("the wallet is at block {} · the tip is not chosen yet: waiting for the chain process and public nodes. Sending opens at the tip", "кошелёк на блоке {} · вершина ещё не выбрана: ждём процесс цепи и публичные ноды. Отправка откроется на вершине"), &[&block(tip)]),
+            fill(tr("the wallet is at block {} · the tip is not chosen yet: waiting for the network check and public nodes. Sending opens at the tip", "кошелёк на блоке {} · вершина ещё не выбрана: ждём проверку сети и публичные ноды. Отправка откроется на вершине"), &[&block(tip)]),
         ),
         Some(("behind", tip, Some(selected))) => (
             tr("CATCHING UP", "ДОГОНЯЕТ"),
             false,
             fill(tr("the wallet is at block {} of {} · {} to go. Sending opens at the tip", "кошелёк на блоке {} из {} · осталось {}. Отправка откроется на вершине"), &[&block(tip), &selected.to_string(), &selected.saturating_sub(tip.unwrap_or(0)).to_string()]),
         ),
-        Some(_) if !configured => (tr("NO CHAIN", "НЕТ ЦЕПИ"), false, tr("no chain process set: nothing is known about the chain", "процесс цепи не задан: о цепи ничего не известно").into()),
+        Some(_) if !configured => (tr("NO CHAIN", "НЕТ ЦЕПИ"), false, tr("the part that checks the network is missing: nothing is known about the chain", "нет части программы, которая проверяет сеть: о цепи ничего не известно").into()),
         Some(_) => (tr("CHECKING", "ПРОВЕРЯЕТСЯ"), false, tr("the chain is still being checked", "цепь ещё проверяется").into()),
         None => (tr("NO DATA", "НЕТ ДАННЫХ"), false, tr("the wallet said nothing about the chain", "кошелёк не ответил о цепи").into()),
     }
@@ -1085,9 +1115,9 @@ fn text_notice(shown: &fly_safe_display::Shown) -> &'static str {
 fn chat_line(out: bool, at: u64, words: &str, state: &str, now: u64) -> ChatLine {
     let (state, warn) = match (out, state) {
         (false, _) => ("", false),
-        (true, "relay_accepted") => (tr("a relay accepted it", "релей принял"), false),
+        (true, "relay_accepted") => (tr("accepted for delivery", "принято к доставке"), false),
         (true, "expired") => (tr("not sent: the delivery window closed", "не отправлено: окно доставки закрылось"), true),
-        (true, _) => (tr("waiting for a relay", "ждёт релея"), false),
+        (true, _) => (tr("waiting to be delivered", "ждёт доставки"), false),
     };
     let shown = foreign_text(words, MESSAGE_CHARS);
     let notice = text_notice(&shown);
@@ -2014,6 +2044,48 @@ fn wire_more(app: &App) {
             },
         );
     });
+    // Deleting the wallet: the host asks for the password and two of the
+    // 24 words by number; the window only says which two and passes on
+    // what was typed. The numbers change with every try.
+    delete_places(app);
+    let weak = app.as_weak();
+    app.on_delete_wallet(move |password, first, second| {
+        let Some(app) = weak.upgrade() else { return };
+        let mut password = password.to_string();
+        let (first, second) = (first.trim().to_lowercase(), second.trim().to_lowercase());
+        let one_word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase());
+        if !one_word(&first) || !one_word(&second) {
+            password.zeroize();
+            app.set_sheet_error(tr("Type one word in each of the two fields", "Введите по одному слову в каждое из двух полей").into());
+            return;
+        }
+        let Some(client) = client() else { return };
+        let mut words = format!("{} {first} {} {second}", app.get_delete_place_a(), app.get_delete_place_b());
+        app.set_sheet_busy(true);
+        app.set_sheet_error(SharedString::new());
+        app.set_security_note(SharedString::new());
+        spawn(
+            &app,
+            move || {
+                let done = client.call_secrets("host.profile.delete", json!({}), &[("password", &password), ("words", &words)], SLOW);
+                password.zeroize();
+                words.zeroize();
+                done
+            },
+            |app, out| {
+                app.set_sheet_busy(false);
+                delete_places(app);
+                match out {
+                    Ok(_) => {
+                        // the wallet is gone: back to the first screen, as for a computer with no wallet
+                        app.invoke_leave();
+                        app.set_has_profile(false);
+                    }
+                    Err(e) => app.set_sheet_error(say(&e).into()),
+                }
+            },
+        );
+    });
     let weak = app.as_weak();
     app.on_show_words(move |password| {
         let Some(app) = weak.upgrade() else { return };
@@ -2118,6 +2190,23 @@ fn sync_own_at(profile: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Two different places among the 24 words, new each time: which words a
+/// person has to type to delete the wallet. Not a secret, only not always
+/// the same two, so they are taken from the clock.
+fn delete_places(app: &App) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let (a, b) = two_places(nanos);
+    app.set_delete_place_a(a);
+    app.set_delete_place_b(b);
+}
+
+/// Two different numbers from 1 to 24 out of one number.
+fn two_places(from: u32) -> (i32, i32) {
+    let first = from % 24;
+    let second = (first.saturating_add(1).saturating_add((from / 24) % 23)) % 24;
+    (i32::try_from(first.saturating_add(1)).unwrap_or(1), i32::try_from(second.saturating_add(1)).unwrap_or(2))
+}
+
 /// The notes under «Chain starting point» and «Own nodes».
 fn own_notes(app: &App) {
     let Some(dir) = own_dir() else { return };
@@ -2144,17 +2233,39 @@ fn check_nodes(text: &str) -> Result<String, &'static str> {
     Ok(lines.iter().map(|l| format!("{l}\n")).collect())
 }
 
-/// The point the chain program wrote (`fly-chain point --kind own`): a JSON
-/// object; the chain process checks it when it starts.
+/// Longest starting point taken: the longest the chain program reads.
+const MAX_POINT: usize = 64 * 1024;
+
+/// A starting point the chain program made: a JSON object; the chain
+/// program checks it when it starts.
 fn check_point(text: &str) -> Result<String, &'static str> {
     let t = text.trim();
-    if t.len() > 8192 {
+    if t.len() >= MAX_POINT {
         return Err(tr("The point is too long", "Точка слишком длинная"));
     }
     match serde_json::from_str::<Value>(t) {
         Ok(v) if v.is_object() => Ok(format!("{t}\n")),
-        _ => Err(tr("Paste the whole own-point.json made by fly-chain point --kind own", "Вставьте целиком own-point.json, который сделал fly-chain point --kind own")),
+        _ => Err(tr("This is not a starting point: paste it whole, from { to }", "Это не стартовая точка: вставьте её целиком, от { до }")),
     }
+}
+
+/// Keep the starting point the wallet's chain program made (O38): next to
+/// the profile, where a pasted one goes, in place of the one before. The
+/// block it stands at comes back, for the note.
+fn keep_point(dir: &Path, made: &str) -> Result<u64, &'static str> {
+    let unfit = tr("The point made could not be read. Nothing was changed.", "Сделанную точку не удалось прочитать. Ничего не изменено.");
+    let point = check_point(made).map_err(|_| unfit)?;
+    let height = serde_json::from_str::<Value>(&point).ok().and_then(|v| v.get("height").and_then(Value::as_u64)).ok_or(unfit)?;
+    let unwritten = tr("The point could not be saved. Nothing was changed.", "Точку не удалось сохранить. Ничего не изменено.");
+    std::fs::create_dir_all(dir).map_err(|_| unwritten)?;
+    // whole or not at all: the file read at the next unlock is never half a point
+    let fresh = dir.join(format!("{OWN_POINT}.new"));
+    std::fs::write(&fresh, &point).map_err(|_| unwritten)?;
+    std::fs::rename(&fresh, dir.join(OWN_POINT)).map_err(|_| {
+        let _ = std::fs::remove_file(&fresh);
+        unwritten
+    })?;
+    Ok(height)
 }
 
 /// Android: the service starts the wallet process; it reads the choice from
@@ -2165,7 +2276,7 @@ fn respawn_host(app: &App, _direct: bool, _notes: Arc<Mutex<VecDeque<Value>>>) {
     if let Some(client) = client() {
         spawn(app, move || client.call("service.restart", json!({}), SLOW), |app, out| {
             if let Err(e) = out {
-                app.set_login_note(format!("{} {e}", tr("The wallet process did not start:", "Процесс кошелька не запустился:")).into());
+                app.set_login_note(format!("{} {e}", tr("The wallet did not start:", "Кошелёк не запустился:")).into());
             }
         });
     }
@@ -2189,7 +2300,7 @@ fn respawn_host(app: &App, direct: bool, notes: Arc<Mutex<VecDeque<Value>>>) {
             HOST.with(|h| *h.borrow_mut() = Some(host));
             with(|f| f.client = Some(client));
         }
-        Err(err) => app.set_login_note(format!("{} {err}", tr("The wallet process did not start:", "Процесс кошелька не запустился:")).into()),
+        Err(err) => app.set_login_note(format!("{} {err}", tr("The wallet did not start:", "Кошелёк не запустился:")).into()),
     }
 }
 
@@ -2202,6 +2313,38 @@ fn wire_options(app: &App, notes: Arc<Mutex<VecDeque<Value>>>) {
         if app.get_page() == 0 && !app.get_busy() {
             respawn_host(&app, on, notes.clone());
         }
+    });
+    let weak = app.as_weak();
+    app.on_make_point(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_point_busy() {
+            return;
+        }
+        let Some(client) = client() else { return };
+        app.set_point_busy(true);
+        app.set_point_note(SharedString::new());
+        spawn(&app, move || client.call("paycore.chain.point", json!({}), QUICK), |app, out| {
+            app.set_point_busy(false);
+            let kept = match out {
+                Ok(answer) => match (own_dir(), text(&answer, "point")) {
+                    (Some(dir), Some(point)) => keep_point(&dir, &point).map_err(str::to_string),
+                    _ => Err(no_point("").to_string()),
+                },
+                Err(err) => Err(say(&err)),
+            };
+            let kept = kept.and_then(|height| match sync_own_files() {
+                Ok(()) => Ok(height),
+                Err(_) => Err(tr("The point is saved, but could not be handed to the network check. Open the wallet again.", "Точка сохранена, но передать её проверке сети не удалось. Откройте кошелёк заново.").to_string()),
+            });
+            app.set_point_good(kept.is_ok());
+            match kept {
+                Ok(height) => {
+                    own_notes(app);
+                    app.set_point_note(fill(tr("Your own starting point is made: block {}. The wallet starts from it at the next unlock.", "Своя стартовая точка сделана: блок {}. Кошелёк начнёт с неё со следующего входа."), &[&crate::sync::spaced(height)]).into());
+                }
+                Err(why) => app.set_point_note(why.into()),
+            }
+        });
     });
     let weak = app.as_weak();
     app.on_open_own(move || {
@@ -2250,7 +2393,7 @@ fn wire_options(app: &App, notes: Arc<Mutex<VecDeque<Value>>>) {
         crate::fill_common(&app);
         own_notes(&app);
         app.set_sheet_error(SharedString::new());
-        app.set_security_note(tr("Saved. The chain process reads it at the next unlock.", "Сохранено. Процесс цепи прочтёт это при следующем входе.").into());
+        app.set_security_note(tr("Saved. It takes effect at the next unlock.", "Сохранено. Начнёт действовать при следующем входе.").into());
     });
 }
 
@@ -2788,6 +2931,53 @@ mod password_tests {
 mod option_tests {
     use super::*;
     use std::fs;
+    /// O38: the point the wallet's chain program made is kept whole where
+    /// a pasted one goes, in place of the one before; one that is not a
+    /// point leaves the one before as it was. A real point is longer than
+    /// 8 KB and is taken.
+    #[test]
+    fn a_point_the_wallet_made_is_kept_whole_or_not_at_all() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("fly-keep-point-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let real = format!(r#"{{"version":1,"height":4115520,"context":"{}"}}"#, "7".repeat(9300));
+        assert_eq!(keep_point(&dir, &real), Ok(4_115_520));
+        assert_eq!(fs::read_to_string(dir.join(OWN_POINT))?, format!("{real}\n"));
+        let later = r#"{"height":4116240}"#;
+        assert_eq!(keep_point(&dir, &format!("  {later}\n")), Ok(4_116_240));
+        assert_eq!(fs::read_to_string(dir.join(OWN_POINT))?, format!("{later}\n"));
+        let longest = format!(r#"{{"height":5,"context":"{}"}}"#, "7".repeat(MAX_POINT));
+        for unfit in ["", "not a point", "[1,2]", r#"{"height":"high"}"#, r#"{"hash":"ab"}"#, r#"{"height":4116240"#, longest.as_str()] {
+            assert!(keep_point(&dir, unfit).is_err(), "{}", unfit.len());
+            assert_eq!(fs::read_to_string(dir.join(OWN_POINT))?, format!("{later}\n"), "{}", unfit.len());
+        }
+        assert_eq!(fs::read_dir(&dir)?.count(), 1, "something else was left in the folder");
+        fs::remove_dir_all(&dir)
+    }
+
+    /// Each reason the chain program gives for making no point is told
+    /// apart, in the window's own words, and each says nothing changed.
+    #[test]
+    fn why_no_point_was_made_is_said_plainly() {
+        let said = [
+            "a starting point is made only when the tip is confirmed by public nodes; it is not yet",
+            "a starting point is not made while what is confirmed is provisional: nobody vouches",
+            "no new starting point can be made yet: it would be at block 20",
+            "the chain process is busy; ask again in a moment",
+            "something never heard before",
+        ]
+        .map(no_point);
+        let mut different: Vec<&str> = said.to_vec();
+        different.sort_unstable();
+        different.dedup();
+        assert_eq!(different.len(), said.len());
+        assert_eq!(no_point("the chain process did not answer"), said[3]);
+        assert_eq!(no_point("the chain process is not running now"), said[3]);
+        for line in said {
+            assert!(line.ends_with(tr("Nothing was changed.", "Ничего не изменено.")), "{line}");
+            assert!(!line.contains("provisional") && !line.contains("chain process"), "{line}");
+        }
+    }
+
     #[test]
     fn first_unlock_installs_options_and_read_failure_preserves_the_point() -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("fly-first-unlock-options-{}", std::process::id()));
@@ -2840,7 +3030,7 @@ mod signing_tests {
             assert_eq!(line.warn, !expected.is_empty());
         }
         assert_eq!(chat_line(true, 10, "Desk 3", "relay_accepted", 11).state.as_str(),
-                   tr("a relay accepted it", "релей принял"));
+                   tr("accepted for delivery", "принято к доставке"));
     }
 
     #[test]
@@ -3312,5 +3502,18 @@ mod snapshot_tests {
         let seen = view.balance.zip(view.chain).map(|(b, c)| (b.0, c.0));
         assert!(matches!(seen, Some((7, ref s)) if s == "behind")
              || matches!(seen, Some((0, ref s)) if s == "at_tip"), "{seen:?}");
+    }
+
+    /// The two words asked for are always two different ones among the 24.
+    #[test]
+    fn the_two_words_asked_for_are_different_and_among_the_24() {
+        let mut seen = std::collections::BTreeSet::new();
+        for from in (0..5000u32).chain([u32::MAX, u32::MAX - 1, 999_999_999]) {
+            let (a, b) = super::two_places(from);
+            assert!((1..=24).contains(&a) && (1..=24).contains(&b) && a != b, "{from}: {a} {b}");
+            seen.insert((a, b));
+        }
+        // not always the same two
+        assert!(seen.len() > 400, "{}", seen.len());
     }
 }

@@ -255,7 +255,17 @@ pub trait ChainFeed {
         let _ = since;
         self.old_outputs(piece)
     }
+    /// The record of a starting point made from the chain the layer has
+    /// verified, for a later start from there (K188). A layer that makes
+    /// none - now, or at all - says why, in words for the user. The
+    /// record is at most [`MAX_POINT_LEN`] long.
+    fn point(&mut self) -> Result<Vec<u8>, String> {
+        Err("this chain layer makes no starting points".to_string())
+    }
 }
+
+/// Longest record of a starting point handed over.
+pub const MAX_POINT_LEN: usize = 64 * 1024;
 
 /// A problem text made safe to show: plain printable characters only, cut
 /// to [`MAX_PROBLEM_LEN`]. The text may quote a peer, which is anybody.

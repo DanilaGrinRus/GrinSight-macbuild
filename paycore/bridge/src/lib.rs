@@ -944,6 +944,16 @@ impl<D: Dir, G: Guard, K: Keychain> Bridge<D, G, K> {
                 "confirmed_time": self.ports.clock.confirmed_time(),
                 "tip_height": self.core.tip_height(),
             })),
+            // K188: a starting point made by the chain layer from the chain
+            // it verified; the reason there is none is the layer's own
+            "paycore.chain.point" => {
+                let feed = self.feed.as_mut().ok_or_else(no_chain)?;
+                match feed.point().map(String::from_utf8) {
+                    Ok(Ok(point)) if !point.is_empty() => Ok(json!({ "point": point })),
+                    Ok(_) => Err(fail(-32033, "no_point", "the starting point made is not text")),
+                    Err(why) => Err(fail(-32033, "no_point", &why)),
+                }
+            }
             // the search for outputs older than the wallet's blocks
             "paycore.search.start" => {
                 self.core.old_search_start()?;

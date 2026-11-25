@@ -5,7 +5,7 @@ use fly_paycore_pipe_link::Cut;
 /// Largest frame in either direction: room for the largest block.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Version of this protocol; the two sides must agree exactly.
-pub const VERSION: u8 = 7;
+pub const VERSION: u8 = 8;
 
 // requests
 pub(crate) const STATUS: u8 = 0x01;
@@ -14,6 +14,7 @@ pub(crate) const POST: u8 = 0x03;
 pub(crate) const PROBLEM: u8 = 0x04;
 pub(crate) const OLD: u8 = 0x05;
 pub(crate) const OLD_SINCE: u8 = 0x06;
+pub(crate) const POINT: u8 = 0x07;
 // answers
 pub(crate) const STATUS_IS: u8 = 0x81;
 pub(crate) const NOTHING: u8 = 0x82;
@@ -25,6 +26,7 @@ pub(crate) const TEXT: u8 = 0x87;
 pub(crate) const NO_PROBLEM: u8 = 0x88;
 pub(crate) const OLD_ARE: u8 = 0x89;
 pub(crate) const REANCHOR_EXTENDING: u8 = 0x8A;
+pub(crate) const POINT_IS: u8 = 0x8B;
 pub(crate) const UNKNOWN: u8 = 0x8F;
 
 /// What the chain process needs to start. Nothing in it is secret, and

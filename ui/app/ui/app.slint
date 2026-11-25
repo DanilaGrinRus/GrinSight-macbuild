@@ -58,7 +58,7 @@ component SyncCard inherits Card {
     VerticalLayout {
         padding: 18px;
         spacing: 7px;
-        Heading { text: @tr("Synchronisation"); }
+        Heading { text: @tr("Details"); }
         for r in root.rows: HorizontalLayout {
             spacing: 10px;
             Muted { text: r.label; font-size: 12px; width: 132px; vertical-alignment: top; }
@@ -74,7 +74,7 @@ component SyncCard inherits Card {
             }
         }
         if root.words.length > 0: Rectangle { height: 1px; background: Theme.line; }
-        if root.words.length > 0: Muted { text: @tr("What the processes say"); font-size: 12px; font-weight: 600; }
+        if root.words.length > 0: Muted { text: @tr("What the program reports"); font-size: 12px; font-weight: 600; }
         for w in root.words: Text { text: w; color: Theme.muted; font-family: "DejaVu Sans Mono"; font-size: 11px; wrap: word-wrap; }
     }
 }
@@ -127,6 +127,8 @@ component Toggle inherits Rectangle {
 component OptionRow inherits Rectangle {
     in property <string> title;
     in property <string> note;
+    // what the choice is for, in plain words (О36)
+    in property <string> why;
     in property <bool> last: false;
     HorizontalLayout {
         padding: 14px;
@@ -136,6 +138,7 @@ component OptionRow inherits Rectangle {
             spacing: 2px;
             Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 600; wrap: word-wrap; }
             Muted { text: root.note; font-size: 12px; }
+            if root.why != "": Text { text: root.why; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
         }
         @children
     }
@@ -272,7 +275,8 @@ component Login inherits Rectangle {
                 VerticalLayout {
                     OptionRow {
                         title: @tr("Network");
-                        note: root.has-profile && root.live ? @tr("The network was chosen when the wallet was made") : @tr("For a new wallet. Testnet — for trying without real money");
+                        why: @tr("Mainnet is real GRIN. Testnet is practice coins that are worth nothing.");
+                        note: root.has-profile && root.live ? @tr("The network was chosen when the wallet was made") : @tr("For a new wallet");
                         HorizontalLayout {
                             alignment: center;
                             spacing: 4px;
@@ -280,23 +284,22 @@ component Login inherits Rectangle {
                             Btn { text: "Testnet"; font-size: 12px; primary: root.testnet; clicked => { root.testnet = true; } }
                         }
                     }
+                    // one row and one window for both: they are set together (О34)
                     OptionRow {
-                        title: @tr("Chain starting point");
-                        note: root.start-point;
-                        VerticalLayout { alignment: center; Btn { text: @tr("Own point"); font-size: 13px; clicked => { root.options(); } } }
-                    }
-                    OptionRow {
-                        title: @tr("Own nodes");
-                        note: root.own-nodes;
+                        title: @tr("Own nodes and own point");
+                        why: @tr("Usually not needed. Own nodes: servers of yours the wallet also asks. Own point: the place in the chain the wallet starts checking from.");
+                        note: root.start-point + "\n" + root.own-nodes;
                         VerticalLayout { alignment: center; Btn { text: @tr("Set"); font-size: 13px; clicked => { root.options(); } } }
                     }
                     OptionRow {
                         title: @tr("How Tor is reached");
+                        why: @tr("Tor hides where you are on the network. Bridges are for places where Tor is blocked.");
                         note: root.tor-way;
                         VerticalLayout { alignment: center; Btn { text: @tr("Bridges"); font-size: 13px; clicked => { root.tor-options(); } } }
                     }
                     OptionRow {
                         title: @tr("Send directly if Tor fails");
+                        why: @tr("On: if Tor does not work, a payment goes out without it and the node sees your address. Off: the wallet waits for Tor.");
                         note: (root.direct-post ? @tr("On") : @tr("Off")) + @tr(" · nodes will see the IP of ") + Device.of-this;
                         last: true;
                         VerticalLayout { alignment: center; Toggle { on: root.direct-post; label: @tr("Send directly"); toggled(v) => { root.direct-post = v; root.direct-changed(v); } } }
@@ -420,12 +423,6 @@ component RequisitesCard inherits Card {
                 clicked => { key-box.select-all(); key-box.copy(); key-box.clear-selection(); root.copied = true; }
             }
         }
-        HorizontalLayout {
-            alignment: start;
-            spacing: 6px;
-            Btn { text: @tr("Receive and copy the address"); font-size: 13px; clicked => { root.open(4); } }
-            Btn { text: @tr("Password and words"); font-size: 13px; clicked => { root.open(7); } }
-        }
     }
     // the key, invisible, only to put it on the clipboard
     key-box := TextInput { text: root.phrase; read-only: true; width: 0px; height: 0px; visible: false; }
@@ -482,28 +479,74 @@ component LinkCard inherits Card {
     in property <bool> auto-known;
     callback set-auto(bool);
     callback bridges();
+    // the stages of following the network, in the order they happen (О33)
+    // how each Tor stands: 0 not in use, 3 coming up, 1 working, 2 needs attention (О35)
+    in property <int> tor-tone;
+    in property <int> tx-tone;
+    in property <int> addr-tone;
+    in property <[SyncRow]> stages;
+    // what the chain process says that is not a stage, as it said it
+    in property <[string]> rest;
+    in-out property <bool> details;
+    // the wallet's own starting point, made from the chain it verified (O38)
+    in property <string> point-note;
+    in property <bool> point-good;
+    in property <bool> point-busy;
+    callback make-point();
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
         HorizontalLayout {
-            Heading { text: @tr("Connection"); horizontal-stretch: 1; vertical-alignment: center; }
+            Heading { text: @tr("Connection and synchronisation"); horizontal-stretch: 1; vertical-alignment: center; }
             Btn { text: @tr("Tor bridges"); font-size: 12px; min-height: 30px; clicked => { root.bridges(); } }
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.link-good ? Theme.accent : Theme.warn; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tor-tone == 2 ? Theme.warn : root.tor-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.tor-tone == 1 ? Theme.accent : root.tor-tone == 2 ? Theme.warn : transparent; } }
             Text { text: root.tor-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.tx-good ? Theme.accent : Theme.warn; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.tx-tone == 2 ? Theme.warn : root.tx-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.tx-tone == 1 ? Theme.accent : root.tx-tone == 2 ? Theme.warn : transparent; } }
             Text { text: root.tx-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
         HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.addr-good ? Theme.accent : Theme.warn; } }
+            VerticalLayout { padding-top: 5px; alignment: start; Rectangle { width: 9px; height: 9px; border-radius: 4.5px; border-width: 1.5px; border-color: root.addr-tone == 2 ? Theme.warn : root.addr-tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent; background: root.addr-tone == 1 ? Theme.accent : root.addr-tone == 2 ? Theme.warn : transparent; } }
             Text { text: root.addr-line; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
         }
+        Muted { text: @tr("Through Tor everything goes slower. That is the price of privacy, not a fault."); font-size: 12px; wrap: word-wrap; }
+        if root.stages.length > 0: Rectangle { height: 1px; background: Theme.line; }
+        // a filled mark: done (or, in the warning colour, needs attention);
+        // a ring: under way; a faint ring: not begun. Shape as well as colour.
+        for r in root.stages: HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                padding-top: 4px;
+                alignment: start;
+                Rectangle {
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 4.5px;
+                    border-width: 1.5px;
+                    border-color: r.tone == 2 ? Theme.warn : r.tone == 0 ? Theme.muted.with-alpha(0.55) : Theme.accent;
+                    background: r.tone == 1 ? Theme.accent : r.tone == 2 ? Theme.warn : transparent;
+                }
+            }
+            Muted { text: r.label; font-size: 12px; width: 112px; vertical-alignment: top; }
+            Text { text: r.value; color: r.tone == 2 ? Theme.warn : r.tone == 0 ? Theme.muted : Theme.text; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; min-width: 60px; preferred-width: 60px; }
+        }
+        for w in root.rest: Text { text: w; color: Theme.warn; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: root.details ? @tr("Hide details") : @tr("Details"); font-size: 12px; min-height: 28px; clicked => { root.details = !root.details; } }
+        }
+        if root.details: Muted { text: @tr("The wallet starts checking the network from a starting point built into the program. It can make one of its own from the chain it has checked itself; from the next unlock it then starts from that one."); font-size: 12px; wrap: word-wrap; }
+        if root.details: HorizontalLayout {
+            alignment: start;
+            Btn { text: root.point-busy ? @tr("Making the point…") : @tr("Make my own starting point"); font-size: 12px; min-height: 28px; clicked => { if (!root.point-busy) { root.make-point(); } } }
+        }
+        if root.details && root.point-note != "": Text { text: root.point-note; color: root.point-good ? Theme.accent : Theme.warn; font-size: 12px; wrap: word-wrap; }
         Muted { text: @tr("Payment delivery"); font-size: 12px; }
         HorizontalLayout {
             spacing: 6px;
@@ -612,6 +655,16 @@ component Dashboard inherits Rectangle {
     in property <string> app-version;
     in property <[SyncRow]> sync-rows;
     in property <[string]> sync-words;
+    in property <int> tor-tone;
+    in property <int> tx-tone;
+    in property <int> addr-tone;
+    in property <[SyncRow]> sync-stages;
+    in property <[string]> sync-rest;
+    in-out property <bool> sync-details;
+    in property <string> point-note;
+    in property <bool> point-good;
+    in property <bool> point-busy;
+    callback make-point();
     in property <[Problem]> problems;
     in property <string> problems-more;
     callback leave();
@@ -643,6 +696,8 @@ component Dashboard inherits Rectangle {
             VerticalLayout { alignment: center; Chip { text: root.network; fg: Theme.muted; fill: Theme.soft; height: 24px; } }
             if !root.narrow: Muted { text: root.app-version; font-size: 12px; vertical-alignment: center; wrap: no-wrap; }
             Rectangle { horizontal-stretch: 1; }
+            // what belongs to the program rather than to a payment sits together here (О34)
+            Btn { text: root.narrow ? @tr("Password") : @tr("Password and words"); font-size: 13px; clicked => { root.open(7); } }
             Btn { text: root.narrow ? @tr("Theme") : @tr("Theme: ") + Theme.label; font-size: 13px; clicked => { Theme.next(); Settings.save(); } }
             Btn { text: Settings.russian ? "RU" : "EN"; font-size: 13px; clicked => { Settings.russian = !Settings.russian; Settings.save(); } }
             Btn { text: @tr("Lock"); font-size: 13px; clicked => { root.leave(); } }
@@ -669,6 +724,7 @@ component Dashboard inherits Rectangle {
                     RequisitesCard { horizontal-stretch: 1; address-groups: root.address-groups; address-full: root.address-full; phrase: root.phrase; phrase-label: root.phrase-label; identity-made: root.identity-made; open(n) => { root.open(n); } make-identity => { root.make-identity(); } }
                     ContactsCard { horizontal-stretch: 1; contacts: root.contacts; open(n) => { root.open(n); } chat(i) => { root.chat(i); } }
                 }
+                ProblemsCard { problems: root.problems; more: root.problems-more; }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -676,10 +732,9 @@ component Dashboard inherits Rectangle {
                 min-width: 340px;
                 spacing: 14px;
                 alignment: start;
-                LinkCard { tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
+                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
                 OpsCard { ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
-                ProblemsCard { problems: root.problems; more: root.problems-more; }
-                SyncCard { rows: root.sync-rows; words: root.sync-words; }
+                if root.sync-details: SyncCard { rows: root.sync-rows; words: root.sync-words; }
             }
           }
         }
@@ -698,9 +753,9 @@ component Dashboard inherits Rectangle {
                 OpsCard { ops: root.ops; all => { root.all-ops(); } show(i) => { root.op-show(i); } }
                 RequisitesCard { address-groups: root.address-groups; address-full: root.address-full; phrase: root.phrase; phrase-label: root.phrase-label; identity-made: root.identity-made; open(n) => { root.open(n); } make-identity => { root.make-identity(); } }
                 ContactsCard { contacts: root.contacts; open(n) => { root.open(n); } chat(i) => { root.chat(i); } }
-                LinkCard { tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
+                LinkCard { tor-tone: root.tor-tone; tx-tone: root.tx-tone; addr-tone: root.addr-tone; stages: root.sync-stages; rest: root.sync-rest; details <=> root.sync-details; point-note: root.point-note; point-good: root.point-good; point-busy: root.point-busy; make-point => { root.make-point(); } tor-line: root.tor-line; link-good: root.link-good; tx-line: root.tx-line; tx-good: root.tx-good; addr-line: root.addr-line; addr-good: root.addr-good; auto-receive: root.auto-receive; auto-on: root.auto-on; auto-known: root.auto-known; set-auto(v) => { root.set-auto(v); } bridges => { root.tor-options(); } }
                 ProblemsCard { problems: root.problems; more: root.problems-more; }
-                SyncCard { rows: root.sync-rows; words: root.sync-words; }
+                if root.sync-details: SyncCard { rows: root.sync-rows; words: root.sync-words; }
                 // a phone has no room for it in the top row
                 Muted { text: "GrinSight " + root.app-version; font-size: 11px; horizontal-alignment: center; }
             }
@@ -807,6 +862,9 @@ export component App inherits Window {
     callback set-auto(bool);
     callback change-password(string, string, string);
     callback show-words(string);
+    callback delete-wallet(string, string, string);
+    in property <int> delete-place-a: 1;
+    in property <int> delete-place-b: 2;
     callback words-closed();
     in-out property <string> own-nodes-text;
     in-out property <string> own-point-text;
@@ -849,6 +907,16 @@ export component App inherits Window {
     in property <string> app-version;
     in property <[SyncRow]> sync-rows;
     in property <[string]> sync-words;
+    in property <int> tor-tone;
+    in property <int> tx-tone;
+    in property <int> addr-tone;
+    in property <[SyncRow]> sync-stages;
+    in property <[string]> sync-rest;
+    in-out property <bool> sync-details;
+    in property <string> point-note;
+    in property <bool> point-good;
+    in property <bool> point-busy;
+    callback make-point();
     in property <[Problem]> problems;
     in property <string> problems-more;
     callback act(int, bool);
@@ -906,6 +974,11 @@ export component App inherits Window {
             app-version: root.app-version;
             sync-rows: root.sync-rows;
             sync-words: root.sync-words;
+            sync-stages: root.sync-stages;
+            tor-tone: root.tor-tone;
+            tx-tone: root.tx-tone;
+            addr-tone: root.addr-tone;
+            sync-rest: root.sync-rest;
             problems: root.problems;
             problems-more: root.problems-more;
             network: root.network;
@@ -938,6 +1011,11 @@ export component App inherits Window {
             make-identity => { root.make-identity(); }
             set-auto(v) => { root.set-auto(v); }
             op-show(i) => { root.op-show(i); }
+            sync-details <=> root.sync-details;
+            point-note: root.point-note;
+            point-good: root.point-good;
+            point-busy: root.point-busy;
+            make-point => { root.make-point(); }
             tor-options => { root.open-tor(); }
             all-ops => { root.page = 5; }
         }
@@ -1040,6 +1118,9 @@ export component App inherits Window {
             close => { root.sheet-closed(root.sheet); root.sheet = 0; }
             change(a, b, c) => { root.change-password(a, b, c); }
             words(p) => { root.show-words(p); }
+            place-a: root.delete-place-a;
+            place-b: root.delete-place-b;
+            delete(p, a, b) => { root.delete-wallet(p, a, b); }
         }
         if root.page == 1 && root.sheet == 8: WordsSheet {
             words: root.words;

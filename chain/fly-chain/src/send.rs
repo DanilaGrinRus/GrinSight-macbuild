@@ -28,7 +28,7 @@ use grin_core::pow::Difficulty;
 use grin_p2p::handshake::Handshake;
 use grin_p2p::types::NetAdapter;
 use grin_p2p::{Capabilities, Peer, PeerAddr};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
@@ -86,6 +86,7 @@ pub struct Job {
 /// How a connection to a node is made.
 pub enum Dial {
     /// Through Tor, brought up under this directory when first needed.
+    #[cfg(not(target_os = "emscripten"))]
     Tor {
         /// The data directory of the chain process.
         dir: PathBuf,
@@ -95,6 +96,13 @@ pub enum Dial {
         /// any, Tor is reached through them only.
         bridges: String,
     },
+    /// A page of a browser has no Tor and no connection of its own: what
+    /// it sends goes through the wallet's gateway, which finds the address
+    /// of the name. The node sees the gateway's address, not the page's;
+    /// the gateway sees which node is reached and carries what it cannot
+    /// read (a secure channel) or what is public anyway (a transaction).
+    #[cfg(target_os = "emscripten")]
+    Gateway,
     /// Straight to the node: only in a test build, for nodes on this
     /// computer. `up` false: as if Tor could not be brought up.
     #[cfg(feature = "test-net")]
@@ -114,15 +122,23 @@ impl Dial {
                 up: !dir.join(TEST_NO_TOR_FILE).exists(),
             }
         }
-        #[cfg(not(feature = "test-net"))]
+        #[cfg(all(not(feature = "test-net"), not(target_os = "emscripten")))]
         {
             Dial::Tor { dir, tor: None, bridges }
+        }
+        #[cfg(all(not(feature = "test-net"), target_os = "emscripten"))]
+        {
+            let _ = (dir, bridges);
+            Dial::Gateway
         }
     }
 
     /// An address on this computer that leads to `host` at `port`.
     fn open(&mut self, host: &str, port: u16) -> Result<SocketAddr, String> {
         match self {
+            #[cfg(target_os = "emscripten")]
+            Dial::Gateway => crate::net::lookup(host, Some(port)).into_iter().next().ok_or_else(|| "the gateway found no address of the node".to_string()),
+            #[cfg(not(target_os = "emscripten"))]
             Dial::Tor { dir, tor, bridges } => {
                 if tor.is_none() {
                     // lines that are not bridge lines stop Tor here: it is never reached
@@ -269,7 +285,7 @@ fn send(setup: &mut Setup, job: &Job) -> Result<Way, String> {
 
 /// Hand `tx` as a stem transaction to the node behind `at`.
 fn stem(setup: &Setup, at: SocketAddr, tx: &Transaction) -> Result<(), String> {
-    let conn = TcpStream::connect_timeout(&at, REACH_WITHIN).map_err(|_| "no connection".to_string())?;
+    let conn = crate::net::connect(&at, REACH_WITHIN).map_err(|_| "no connection".to_string())?;
     let _ = conn.set_read_timeout(Some(CALL_WITHIN));
     // this process listens nowhere; it says so
     let nowhere = PeerAddr(SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 0));

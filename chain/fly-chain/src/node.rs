@@ -29,7 +29,7 @@ use grin_core::pow::Difficulty;
 use grin_p2p::handshake::Handshake;
 use grin_p2p::types::NetAdapter;
 use grin_p2p::{Capabilities, P2PConfig, Peer, PeerAddr};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
@@ -446,14 +446,7 @@ pub fn addresses(net: Net, peers: &[String]) -> Vec<SocketAddr> {
 
 /// Addresses of `text`, which is `host:port` or `host`.
 fn resolve(text: &str, default_port: Option<u16>) -> Vec<SocketAddr> {
-    let found = match (text.to_socket_addrs(), default_port) {
-        (Ok(addrs), _) => addrs.collect(),
-        (Err(_), Some(port)) => (text, port).to_socket_addrs().map(Iterator::collect).unwrap_or_default(),
-        (Err(_), None) => Vec::new(),
-    };
-    let mut found: Vec<SocketAddr> = found;
-    found.truncate(8);
-    found
+    crate::net::lookup(text, default_port)
 }
 
 impl Node {
@@ -598,7 +591,7 @@ impl Node {
         let (events, adapter, handshake) = (self.events.clone(), self.adapter.clone(), self.handshake.clone());
         let work = self.our_work().max(1);
         let spawned = thread::Builder::new().name("fly-chain-connect".into()).spawn(move || {
-            let peer = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+            let peer = crate::net::connect(&addr, CONNECT_TIMEOUT)
                 .map_err(|_| "no connection".to_string())
                 .and_then(|conn| {
                     // this process listens nowhere; it says so
@@ -704,6 +697,12 @@ impl Node {
                     None => Err(Unknown),
                 };
                 let _ = reply.try_send(answer);
+            }
+            Event::Point { reply } => {
+                let made = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let _ = reply.try_send(crate::point_from(&self.chain, made));
             }
             Event::Post { tx, reply } => {
                 if self.follow.as_ref().is_some_and(|follow| !follow.on_chain(&self.chain)) {

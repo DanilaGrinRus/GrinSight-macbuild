@@ -28,6 +28,7 @@ pub mod accept;
 pub mod adapter;
 pub mod feed;
 pub mod follow;
+pub mod net;
 pub mod node;
 pub mod old;
 pub mod post;
@@ -92,6 +93,31 @@ pub struct Point {
 
 /// The starting point this program uses for `net`.
 ///
+/// The record of a starting point made from a verified header chain, at
+/// the header nodes give their state out at now: a wallet that starts
+/// from it can collect the state at once, and the header is too deep to
+/// be taken back (K188). The record has to pass the check a starting
+/// point passes when the program starts, and to be of that height; why
+/// none can be made is said in words for the user.
+pub fn point_from(chain: &fly_chain_headers::chain::HeaderChain, made: u64) -> Result<Vec<u8>, String> {
+    let tip = chain.tip().height;
+    let at = node::archive_height(tip);
+    let record = match chain.record_at(at, made) {
+        Ok(Some(record)) => record,
+        Ok(None) => {
+            return Err(format!(
+                "no new starting point can be made yet: it would be at block {at}, and it has to be at least three above the point this program started from ({}); the tip is {tip}",
+                chain.start().height()
+            ))
+        }
+        Err(_) => return Err("the header file cannot be read".to_string()),
+    };
+    match fly_chain_headers::checkpoint::check(&record, chain.net()) {
+        Ok(start) if start.height() == at => Ok(record),
+        _ => Err("the starting point made does not pass its own check".to_string()),
+    }
+}
+
 /// A point the user left in the data directory (`own-point.json`) comes
 /// first; if it is there and does not pass its check, nothing is started -
 /// the user meant to use it. Otherwise, for the two real networks, the
