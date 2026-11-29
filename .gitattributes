@@ -1,0 +1,12 @@
+
+# Byte-exact Tor reference data and UI source inspection tests.
+Source/ui/app/tor/pt_config.json text eol=lf
+Source/ui/app/ui/*.slint text eol=lf
+Source/build-linux.sh text eol=lf
+Source/build-macos.sh text eol=lf
+Source/package-version.awk text eol=lf
+Source/tools-audit/test-linux-package-order.sh text eol=lf
+
+# The interop test checks the upstream Goblin bytes against their SHA-256 pins.
+Source/transport/vendor/goblin-bc62dd68/*.rs text eol=lf
+Source/transport/vendor/goblin-bc62dd68/LICENSE text eol=lf
